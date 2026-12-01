@@ -495,6 +495,7 @@ python3 -I decode_save.py save.rtf --item Slime --item Bone
 
 3. 中间产物如果和主技能相同（例如 Crafting 做 Rope/String/Leather），其 XP 也要计入总 XP。
 4. 银行没有的原料，用 `MelvorBase.json` 查来源：`FarmingRecipe`、`WoodcuttingRecipe`、`MiningRecipe`、`FishingRecipe`、`ThievingRecipe`、`Enemy.Drops`、`ShopPurchase`、`RanchingAnimal.Products`、`HuntingAnimal.Products`。
+5. 库存为 0 的中间材料必须把采集时间算进去，而且要注意“产物倍率”：例如 `1 Flax → 3 String`，需要的是 `ceil(String 需求 / 3)` 个 Flax，不是 String 数量本身；Flax 的采集时间要按 Flax Bush 的实际砍伐速率另算。
 
 ### 11.6 选路与校验
 
