@@ -1,0 +1,518 @@
+# Melvor Idle 2 离线数据 & 规划（钓鱼 / Beastcrafting / 战斗）
+
+## 一、游戏与文件位置
+
+- 游戏：**Melvor Idle 2**（Steam 版，Godot 4.7 + C#/.NET）
+- 安装目录：
+  `~/Library/Application Support/Steam/steamapps/common/Melvor Idle 2/`
+- 运行中的进程：
+  `.../Melvor2.app/Contents/MacOS/Melvor2`
+
+| 内容 | 路径 |
+|---|---|
+| 静态游戏数据（所有物品/配方/怪物…） | `Melvor2.app/Contents/Resources/Melvor2.pck` 内的 `Data/Packages/MelvorBase.json` |
+| 游戏逻辑（C#） | `Melvor2.app/Contents/Resources/data_GamesByMalcs.Melvor2_macos_arm64/GamesByMalcs.Melvor2.dll` |
+| 存档 | `~/Library/Application Support/Games By Malcs/Melvor Idle 2/steam/<SteamID>/saves/save_*.sav` |
+| 存档备份 | 同目录 `save_backups/*.bak` |
+| 设置 | `~/Library/Application Support/Games By Malcs/Melvor Idle 2/device_settings/` |
+
+`MelvorBase.json` 是未加密的纯 JSON（约 15 MB），`Objects` 下按类型存放全部数据：
+`Item`(1811)、`FishingRecipe`(24)、`FishingLocation`(8)、`WoodcuttingRecipe`(22)、
+`MiningRecipe`(28)、`Enemy`(192)、`CombatArea`(64)、`Attack`(198)、`CookingRecipe`(77)、
+`ArtisanRecipe`(723)、`Quest`(37) 等 137 类。
+
+## 二、本目录文件
+
+| 文件 | 用途 |
+|---|---|
+| `MelvorBase.json` | 从 pck 中提取的完整静态数据 |
+| `extract_melvor_data.py` | 重新从 pck 提取数据（游戏更新后运行一次） |
+| `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
+| `beastcrafting_plan.py` / `beastcrafting_plan.md` | Beastcrafting 33→45 的 Hunting/Crafting 全链条规划 |
+| `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h |
+| `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |
+| `save_decode/` | .NET Brotli 解压小工具（`decode_save.py` 内部调用） |
+| `save.rtf` | 游戏内导出的存档字符串（base64，RTF 格式） |
+
+```bash
+python3 -I extract_melvor_data.py          # 重新提取 MelvorBase.json
+python3 -I fishing_plan.py                 # 钓鱼表格 + 最优路线
+python3 -I beastcrafting_plan.py           # Beastcrafting 规划
+python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
+```
+
+## 三、经验曲线与通用机制
+
+- 技能等级上限 **99**。
+- 经验曲线来自 `StandardExperienceTable`：
+  `scaling = 0.25`、`exponentScaling = 300`、`base = 2^(1/7)`，
+  累计经验 = `floor(0.25 * Σ_{i=1..L-1} floor(i + 300·2^(i/7)))`。
+  例：10 级 1,154；50 级 101,331；99 级 13,034,427。
+- 存档导出：游戏内 Save Export → base64 字符串。解码后是 **.NET Brotli** 流
+  （Python 的 `brotli` 库解不了，需要 .NET `BrotliStream`），解压后是 2.9 MB 自定义二进制。
+
+## 四、钓鱼
+
+### 4.1 机制（反编译 DLL 确认）
+
+`FishingRecipe` 的关键字段：`BaseExperience`、`BaseMinInterval` / `BaseMaxInterval`、`FishChance`、`Requirements`。
+
+由 `FishingActionComponent::ActionTimerFiredHandler` 的 IL 可确认：
+
+1. 计时器每次触发都会调用 `Experience.AddStatsXp(stats.Experience)`，**与是否钓到鱼/垃圾无关**；
+   因此经验只取决于动作次数，`FishChance` 只影响产出物。
+2. 动作间隔 = `RNG.NextDouble(BaseMinInterval, BaseMaxInterval)`，即 `[min, max)` 均匀分布，
+   平均耗时 = `(min + max) / 2`。
+3. 期望经验速率 = `BaseExperience / 平均秒数 * 3600`。
+
+### 4.2 钓鱼点经验速率
+
+| 钓鱼点 | 地点 | 需 Lv | XP/次 | 均耗时 | XP/小时 |
+|---|---|---:|---:|---:|---:|
+| Deep Blue | Open Ocean | 98 | 409 | 26.0s | 56,631 |
+| Sunlit Stretch | Open Ocean | 96 | 358 | 24.0s | 53,700 |
+| Bountiful Corals | Coral Reef | 95 | 315 | 22.0s | 51,545 |
+| Luminous Abyss | Glowing Depths | 93 | 285 | 20.0s | 51,300 |
+| Shark Cove | Coral Reef | 88 | 282 | 21.0s | 48,343 |
+| Tuna Run | Open Ocean | 82 | 209 | 17.0s | 44,259 |
+| Glowing Rift | Glowing Depths | 78 | 207 | 18.0s | 41,400 |
+| Vibrant Shallows | Coral Reef | 73 | 152 | 15.0s | 36,480 |
+| Gusty Cliffside | Windy Coastline | 67 | 134 | 14.0s | 34,457 |
+| Midnight Cove | Windy Coastline | 75 | 129 | 13.5s | 34,400 |
+| Windy Bay | Windy Coastline | 62 | 77 | 10.0s | 27,720 |
+| Sea Edge | Lemvor Pier | 55 | 96 | 14.0s | 24,686 |
+| Rocky Shores | Shallow Shores | 44 | 68 | 14.0s | 17,486 |
+| Shimmering Depths | Glowing Depths | 49 | 34 | 7.0s | 17,486 |
+| Rapid Runs | Shrapnel River | 39 | 54 | 13.0s | 14,954 |
+| Pier Walk | Lemvor Pier | 32 | 42 | 12.0s | 12,600 |
+| Lifebinder Pool | Lifebinder Pool | 69 | 129 | 40.0s | 11,610 |
+| Pebble Bank | Shrapnel River | 23 | 35 | 12.0s | 10,500 |
+| Windswept Shores | Windy Coastline | 27 | 16 | 6.0s | 9,600 |
+| Moonlit Stream | Shrapnel River | 35 | 22 | 9.0s | 8,800 |
+| Dock Waters | Lemvor Pier | 18 | 25 | 11.0s | 8,182 |
+| Quiet Bend | Shrapnel River | 12 | 17 | 9.0s | 6,800 |
+| Calm Shallows | Shallow Shores | 6 | 13 | 8.0s | 5,850 |
+| Shallow Pools | Shallow Shores | 1 | 8 | 6.0s | 4,800 |
+
+### 4.3 最快升级路线（1 → 99）
+
+| 等级段 | 推荐钓鱼点 | XP/小时 | 本段耗时 |
+|---|---|---:|---:|
+| 1–5 | Shallow Pools | 4,800 | 6.4 分 |
+| 6–11 | Calm Shallows | 5,850 | 11.0 分 |
+| 12–17 | Quiet Bend | 6,800 | 17.1 分 |
+| 18–22 | Dock Waters | 8,182 | 20.3 分 |
+| 23–31 | Pebble Bank | 10,500 | 58.1 分 |
+| 32–38 | Pier Walk | 12,600 | 1.4 小时 |
+| 39–43 | Rapid Runs | 14,954 | 1.5 小时 |
+| 44–54 | Rocky Shores | 17,486 | 6.3 小时 |
+| 55–61 | Sea Edge | 24,686 | 6.8 小时 |
+| 62–66 | Windy Bay | 27,720 | 7.7 小时 |
+| 67–72 | Gusty Cliffside | 34,457 | 12.9 小时 |
+| 73–77 | Vibrant Shallows | 36,480 | 17.4 小时 |
+| 78–81 | Glowing Rift | 41,400 | 19.1 小时 |
+| 82–87 | Tuna Run | 44,259 | 1.85 天 |
+| 88–92 | Shark Cove | 48,343 | 2.42 天 |
+| 93–94 | Luminous Abyss | 51,300 | 1.28 天 |
+| 95 | Bountiful Corals | 51,545 | 17.7 小时 |
+| 96–97 | Sunlit Stretch | 53,700 | 1.65 天 |
+| 98 | Deep Blue | 56,631 | 21.7 小时 |
+
+**1 → 99 总耗时约 287 小时（约 12 天），不含任何装备/天赋加成。**
+
+## 五、战斗系统
+
+### 5.1 伤害 / 命中 / 减伤公式（反编译 DLL 确认）
+
+- 近战/远程最大伤害：`floor(22 + L + (L + 17) × StrengthBonus / 64)`，L = Strength 或 Ranged 等级
+- 魔法最大伤害：`floor(SpellMaxHit × (1 + MagicDamageBonus) × (1 + (MagicLevel + 1) / 200))`
+- 命中评级：`floor((等级 + 9) × (攻击加成 + 64))`
+- 闪避评级：`floor((等级 + 9) × (防御加成 + 64))`
+- 命中率：`A/(2E)`（A<E）或 `1 - E/(2A)`（A≥E），夹在 0~1
+- 抵抗（减伤）：`clamp(clamp(保护评级 / (攻击方 Power + 保护评级) + flat, 0, 0.7) × (1 + percent), 0, 1) × (1 + 三角修正)`
+- 最终伤害 = `原始伤害 × (1 + 增伤) × (1 - 抵抗) - Armour`，最低 1
+- 三角克制：优势 **+10% 最大伤害 / +15% 目标抵抗**；劣势 **-10% / -15%**
+  - 近战 > 远程 > 魔法 > 近战
+- 怪物爆发：一次攻击可能有多段（`Hits.Count × Damage.Percent`），
+  安全线要按 **单次攻击的总爆发** 判断；部分怪有 `MinHitBasedOnMaxHit` 被动（如 Ice Yeti 最低 30% 最大伤害）。
+
+### 5.2 自动进食与安全线
+
+- 最大生命 = **HP 等级 × 10** + 装备/天赋修正
+- 自动进食阈值：基础 **25%**；商店 Auto Eat 2/3 各 **+5%**（50 万 / 1000 万金币）；
+  占星 Vale Major 4 **+5%** → 最高 **40%**
+- 触发条件：当前 HP **≤ 阈值**（`round(阈值% × 最大生命)`）
+- 触发后一次吃掉多份食物，补到 100% 生命上限
+- **安全线**：怪物单次攻击的 **减伤后爆发 < 阈值**（建议再留 15% 余量）
+- 危险区间：如果一次爆发能把 HP 从阈值上方直接打到 0，就会在自动进食前死亡
+
+### 5.3 战斗经验分配
+
+每次造成 1 点伤害，按当前 stance 分配（所有 stance 的主技能总和都是 0.4）：
+
+| 类型 | Stance | 每点伤害的 XP |
+|---|---|---|
+| 近战 | Stab | HP 0.133 + **Attack 0.4** |
+| 近战 | Slash | HP 0.133 + Attack 0.12 + **Strength 0.28** |
+| 近战 | Crush | HP 0.133 + **Strength 0.4** |
+| 近战 | Block | HP 0.133 + **Defence 0.4** |
+| 远程 | Accurate | HP 0.133 + **Ranged 0.4** |
+| 远程 | Powerful | HP 0.133 + Ranged 0.28 + Strength 0.12 |
+| 远程 | Long-Range | HP 0.133 + Ranged 0.28 + Defence 0.12 |
+| 魔法 | Empowered | HP 0.133 + **Magic 0.4** |
+| 魔法 | Focused | HP 0.133 + Magic 0.28 + Defence 0.12 |
+
+- 五个战斗技能全 99 的总伤害固定 **≈162.9M**（stance 只影响分配）
+- 单个技能 99 = 32.6M 伤害
+- HP 会自动跟上：练完 1 个技能 HP≈87，2 个≈94，3 个≈98，4 个≈99
+- **武器类型决定可用 stance**：Scimitar 只能 Slash；Sword 可 Stab/Slash/Block；2H Sword 可 Slash/Block/Crush；Bow 可 Accurate/Long-Range；Wand 可 Empowered/Focused
+
+### 5.4 当前存档状态（2026-11-30 导出）
+
+- 角色 Shane，总等级 1482，GP **1,726**，Slayer 币 141,988，当前动作：挖煤
+- 战斗：**Atk 58 / Str 62 / Def 56 / HP 62 / Rng 59 / Mag 46**，Prayer 36，Slayer 53
+- 生产：Smithing 62、Crafting 55、Fletching 53、Runecrafting 60、Mining 70、Thieving 65、
+  Fishing 88、Cooking 63、Agility 63、Astrology 77
+- 自动进食：**30%**（基础 25% + Auto Eat 2；Auto Eat 3 未买）；最大 HP 620 → **阈值 186**
+- 装备：
+  - 近战：Adamant U 套 + ToxicRazorsScimitar + MantisDefender + AmuletOfMelee + SilverTopazRing
+  - 远程：Siltspinner 头 + ToxicStrikesBow + VenomQueenBody + Adamant 箭
+  - 魔法：AirWizard U 套 + ToxicPowderWand + AirWave 法术
+
+### 5.5 当前战斗画像（含占星）
+
+| 类型 | Stance | 最大伤害 | 命中评级 | 保护评级 | 武器 Power | 间隔 |
+|---|---|---:|---:|---:|---:|---:|
+| 近战 | Slash | 138 | 12,730 | 853 | 1,204 | 2.6s |
+| 远程 | Accurate | 127 | 12,988 | 701 | 1,288 | 3.0s |
+| 魔法 | Offensive | 100 | 8,415 | 643 | 1,288 | 2.7s |
+
+**当前最值得打的安全怪**（85% 安全余量，含占星）：
+
+| 类型 | 怪物 | 区域 | XP/h |
+|---|---|---|---:|
+| 近战 | Drake | Dragon's Pass | ~24,800 |
+| 近战 | Tainted Treant | Act 1 - Tree Trimming | ~24,100 |
+| 近战 | Harpy | Towering Divide | ~23,000 |
+| 远程 | Murkwood Weaver | Murkwoods | ~21,700 |
+| 远程 | Tainted Treant | Act 1 - Tree Trimming | ~20,400 |
+| 魔法 | Soulsmith Whelp | Act 2 - Starlit Sky | ~23,200 |
+| 魔法 | Wyvern | Dragon's Pass | ~19,100 |
+
+> XP/h 为 **技能 + HP 总经验**；区域是否已解锁未过滤（Act 1/2 为任务区域，Drake 需 Dragon's Pass 解锁）。
+
+### 5.6 Astrology / Agility
+
+**Astrology（永久，已生效）**：当前 66 个活跃节点给
+
+| 加成 | 数值 |
+|---|---:|
+| Slash / Stab 攻击 | +12 |
+| Melee Strength | +6 |
+| Accurate 攻击（远程命中） | +15 |
+| Offensive 攻击（魔法命中） | +10 |
+
+**Agility**：Melvor 2 的 Agility 本身**不给静态战斗属性**。它的战斗价值在奖励箱开出的
+**Accuracy / Evasion Charm**（+10% 命中/闪避），但属于**消耗品**，每被攻击消耗；
+当前银行里没有这些 charm。纯离线挂机不建议依赖。
+
+### 5.7 Toxic 套 vs Rune 套
+
+**ToxicRazorsScimitar**：
+- 74 Slash / 29 力量 / 2600ms / Power 1204
+- 20% 概率触发 ToxicRazors：2 段 ×0.7 = **1.4 倍**，每段 30% 上毒
+- Poison：每 2 秒 4% 最大伤害，10 跳，最多 4 层；期望约 **+16% DPS**，特殊约 +8%
+
+**RuneScimitar**：
+- 98 Slash / 36 力量 / 2600ms / **Power 1708**（+42%）
+- 无特殊，但命中/力量/Power 全面更高
+
+**结论**：
+- 短战斗 / 高防怪 / 稳定 → **Rune 更好**
+- 长战斗 / Boss（毒能跳满）→ Toxic 略优
+- 安全挂机刷经验 → 推荐 **Rune Scimitar**
+
+### 5.8 装备门槛与升级路线
+
+**关键门槛（修正版）**
+
+| 装备 | 装备需求 | 制作需求 |
+|---|---|---:|
+| Rune 武器（剑/弯刀/矛） | **Attack 60** | Smithing 58–64 |
+| Rune 头/靴/手/盾/Defender | **Defence 60** | Smithing 55–62 |
+| Rune 身体 | Defence 60 | **Smithing 70** |
+| Rune 腿 | Defence 60 | **Smithing 67** |
+| Rune 矛 / Rune 2H 剑 | Attack 60 | **Smithing 64** |
+
+**阶段 0：先用 Adamant 武器把 Attack/Defence 拉到 60（约 8 小时）**
+
+当前武器 ToxicRazorsScimitar 是 Scimitar（只能 Slash），**不能练纯 Attack/Defence**，必须换武器：
+
+| 目标 | 武器（Smithing 等级） | Stance | 打谁 | 技能 XP/h | 时间 |
+|---|---|---|---|---:|---:|
+| Attack 58→60 | **AdamantDagger**（45） | Stab | Drake | ~21,100 | ~2.3h |
+| Defence 56→60 | **AdamantSword**（46） | Block | Drake | ~15,600 | ~5.8h |
+
+- 两把都在 Smithing 62 范围内；单手武器可保留 MantisDefender
+- 祈祷 PowerfulStrength（+5% 最大伤害 / +15 攻击）
+- Drake 减伤后爆发 150 < 158（85% 余量），当前 Adamant 套安全
+
+**阶段 1：60/60 后换 Rune**
+
+可立刻换：
+- RuneSword（Smithing 58）、RuneHelmet（60）、RuneGloves（58）、RuneBoots（62）、
+  RuneShield（62）、RuneDefender（55）
+
+暂时不能换：
+- RunePlatebody（Smithing 70）、RunePlatelegs（67）→ 继续 Adamant U 身体/腿
+- RuneSpear / Rune2HSword → 需要 Smithing 64
+
+换完后保护 **853 → 1,001**（Adamant 身体/腿 + Rune 头/靴/盾）。
+
+**训练武器选择（反直觉）**
+- **Attack**：`AdamantSpear/Stab`（Stab 121）> `RuneSword/Stab`（49）；Smithing 64 后换 **RuneSpear**（Stab 151）
+- **Defence**：`RuneSword/Block`（98）> `AdamantSword`（79）；Smithing 64 后换 **Rune2HSword**（Block 151）
+- **Slash / 练 Strength**：才用 RuneScimitar（Slash 98）
+
+**阶段 2：Smithing 里程碑**
+
+| Smithing | 解锁 |
+|---:|---|
+| 64 | RuneSpear / Rune2HSword（最佳 Stab/Block 训练武器） |
+| 67 | RunePlatelegs |
+| 70 | RunePlatebody |
+| 70+ | Dawnsteel 系（下一档） |
+| 80+ | Dragon 系 |
+
+**后续武器/护甲档位**
+- 近战：RuneScimitar（60）→ DawnsteelScimitar（70）→ DragonScimitar（80）
+- 副手：RuneDefender（55）→ DawnsteelDefender（70）→ DragonDefender（80）
+- 远程：HardOakBow（60）→ RedwoodBow（70）→ MeteoriteBow（75）→ DragonJavelin（80）
+- 魔法：AirFuryStaff（RC 62）→ HypnosisStaff / PhantomStaff（75）
+- 护甲：Blue/Red Dragonhide（65/75）提供远程/魔法防御
+
+### 5.9 Ice Yeti（任务怪，只需击杀一次）
+
+- HP 420；Ranged 94 / RangedStrength 129；Power 1732 / Protection 741
+- 基础最大伤害 **339**；被动 OverwhelmingStrength：**每段最低 = 30% 最大伤害**
+- 特殊技 IceChunkBarrage（35%）：**4 段 × 0.75 = 3.0 倍爆发**，最坏 ≈1,017
+- 当前 620 HP / 853 保护：减伤后最坏爆发 **≈631**，第 3 段就会死亡
+- 最快变安全：
+  - **换盾**（AdamantShield +115 / RuneShield +138 / KrakelingShield +216）→ 保护 991+，3 段后触发自动进食
+  - 或 **HP 练到 70**（700 HP）→ 当前保护下 3 段后剩 70 ≤ 210，触发自动进食
+  - Ward（Prayer 28，+30 保护）、Rune 头/靴各 +10
+- 但 Ice Yeti 对你是 **~31% 命中率、~10k XP/h**，远低于 Drake 的 24.8k；
+  **只当任务怪处理，不要为它专门练 HP/换盾**。
+
+### 5.10 战斗计算器
+
+`combat_calc.py` 已内置：
+- 当前六项等级、三套装备、Auto Eat 2（30%）、Astrology 活跃节点加成
+- 敌人最大伤害 / 爆发（含特殊攻击倍率）/ 命中率 / 抵抗 / 安全线 / XP/h
+
+```bash
+python3 -I combat_calc.py
+```
+
+更新存档后需要修改脚本顶部的 `LV`、`LOADOUTS`、`AUTO_EAT_THRESHOLD`，
+以及 `player_profiles()` 里的 Astrology 加成（当前是 Slash +12 / Str +6 / Accurate +15 / Offensive +10）。
+
+## 六、种子获取（农作物 / 药草）
+
+**主来源是偷窃**（数据来自 `ThievingRecipe` 的 Common/RareDropTable；按 100% 成功估算）。
+
+| 摊位 | 需 Thieving | 间隔 | 种子/小时 | 主要产出 |
+|---|---:|---:|---:|---|
+| **MarketSeedStall** | 35 | 6s | ~590 | 土豆 154/h、洋葱 121/h、生菜 95/h、小麦/大蒜 74/h、草莓 32/h |
+| **Herbalist** | 38 | 3s | ~208 | Penril 43/h、Sourweed 40/h、Mantalyme 36/h、Nomel 32/h、Oxilyme 29/h、Sporlyle 28/h |
+| **CapitalSeedStall** | 70 | 6s | ~606 | 玉米 84/h、西瓜 78/h、Snape 66/h、番茄/胡萝卜 54/h、南瓜/黑葡萄 42/h；Oxilyme/Nomel 30/h、Sporlyle/Larx 18/h、Barrentoe 12/h |
+
+**针对具体种子：**
+
+| 想要 | 最快来源 | 速率 |
+|---|---|---:|
+| 土豆/洋葱/生菜/小麦/大蒜/草莓 | MarketSeedStall | 32–154/h |
+| 玉米/西瓜/Snape/番茄/胡萝卜/南瓜/黑葡萄/花椰菜/卷心菜 | CapitalSeedStall（70） | 36–84/h |
+| Penril / Sourweed / Mantalyme / Nomel / Oxilyme | Herbalist | 29–43/h |
+| Sporlyle | Herbalist（28/h）> Capital（18/h） | 28/h |
+| Larx | CapitalSeedStall | 18/h |
+| Barrentoe | CapitalSeedStall（12/h）或 Dreary Barrens 吸血鬼 | 12/h |
+| NightreedSeed | Crescent Lake 的 Spitterfish（26%/击杀） | 战斗副产 |
+
+**补充来源：**
+- 鸟巢（Woodcutting）：任意普通树 **9 巢/小时**，每巢 6–9 个作物种子（土豆/洋葱/小麦/生菜等）+ 少量树种子。
+- 战斗副产：Scarecrow（Corrupted Farmlands）掉土豆/洋葱/Penril/Sourweed；Carrion Crow（Toxic Bog）掉 Oxilyme；Harpy（Towering Divide）掉 Sporlyle。
+- Arena 种子包：HerbSeedPackI 300 代币、II 1350 代币。
+- 商店：Barrentoe 1 万金币；树种子 10 万–100 万。
+- **耕种本身不返还种子**（数据里没有 SeedReturn 机制）。
+
+**最快路径：** 现在用 MarketSeedStall + Herbalist；用 Herbalist 把 Thieving 65→70（约 10 小时，顺带 ~2,000 药草种子），然后换 CapitalSeedStall。
+
+## 七、Cooking 加成装备
+
+**机制：**
+- `Proficiency = max(0, Cooking 等级 + FlatProficiency)`
+- `SuccessChance = clamp((69 + Proficiency) / (69 + RecipeDifficulty), 0, 1)`
+  → 熟练度越高、配方难度越低，失败/烧焦越少
+- 其他：`PreservationChance`（省食材）、`DoublingChance`（双倍产出）、`PercentInterval`（更快）、`PercentXPGained`（更多经验）
+
+| 槽位 | 物品 | 加成 | 获取 |
+|---|---|---|---|
+| CookingHelmet | **ChefsHat** | +10 Proficiency，+1% Preservation | 偷窃 **Chef**（Lv30，稀有掉落 ~3.6/h） |
+| CookingGloves | **RabbitOvenMitts** | +30 Proficiency（基础/中级/高级） | **Beastcrafting 11**：1 RabbitFur |
+| CookingTool | **DragonruneSkillet** | +30 Proficiency，-3% Interval | **Smithing 94**：2 DragonruneBar |
+| CookingUtility | **NomadCookingPot** | +18 Proficiency，+1% Preservation | **SandNomad** 0.137%/击杀（Desert Plains） |
+| CookingUtility | **DesertSpiceJar** | +20 Proficiency，中级配方难度 -10 | **SandNomadMage** 4.4%/击杀（Desert Plains） |
+| CookingUtility | **AstralSilverEmeraldRing** | +2% Cooking XP | **Crafting 65**：SilverBar + Emerald + Stardust |
+| CookingUtility | **AstralGoldEmeraldRing** | -2% Cooking Interval | **Crafting 78**：GoldBar + Emerald + Stardust |
+| CookingUtility | **AstralSilverEmeraldAmulet** | +10 Proficiency | **Crafting 65**：2 SilverBar + Emerald + Stardust |
+| CookingUtility | **AstralGoldEmeraldAmulet** | +2% Doubling | **Crafting 78**：2 GoldBar + Emerald + Stardust |
+| CookingPotion | **CookingPotionP1A** | +15 Proficiency | **Herblore 15**：EmptyVial + PenrilHerb + Beef |
+| CookingPotion | **CookingPotionP2A** | +30 Proficiency | **Herblore 45**：EmptyVial + PenrilHerb + 2 Beef + AttunedEssence |
+| CookingPotion | **CookingPotionP2B** | +15 基础 / +20 中级 | **Herblore 45**：EmptyVial + MantalymeHerb + 2 Chicken + AttunedEssence |
+| CookingPotion | **SuperCookingPotionP1A** | +50 Proficiency | **Herblore 80**：SporlyleHerb + CarrotCake |
+| CookingPotion | **SuperCookingPotionP2A** | +70 Proficiency | **Herblore 92**：SporlyleHerb + 2 CarrotCake + GlowSpore |
+| CookingPotion | **SuperCookingPotionP2B** | +30 基础 / +20 中级 / +50 高级 | **Herblore 92**：BarrentoeHerb + 4 TunaSharkSushi + GlowSpore |
+
+> Utility 槽有 2 个；数据里没有 Cooking 的 Torso/Legs/Boots/Cape 装备。
+
+**非装备来源：**
+- 宠物 **P**：+5 Proficiency，按 Cooking 经验随机获得。
+- 占星 **Vale C1–C4**：各 +2% Cooking XP（共 8%）；**Vale D1–D4**：各 +10 Proficiency（共 40）。当前活跃节点里没有 Vale 系。
+- Mastery Guild：Rank 2 +10% XP、Rank 3 +30 Proficiency、Rank 5 额外 Toolbelt 槽。
+
+**当前可及的最优搭配：** ChefsHat + RabbitOvenMitts + DesertSpiceJar/NomadCookingPot（Utility1/2）+ CookingPotionP2A/P2B；AstralSilverEmeraldRing/Amulet 需要 Crafting 65。
+
+## 八、SandNomad / Desert Plains
+
+- **SandNomad**（HP 68，近战）和 **SandNomadMage**（HP 99，魔法）在 **Desert Plains（沙漠平原）**，属于 **Slayer Zone**（Advanced）。
+- 解锁 Desert Plains：**Slayer 60** + **Silver Slayer Permit**（50 万 GP + 15 万 Slayer 币）。
+- Silver Permit 前置：Murkwood Lair 通关 15 次、Hans 的 5 个 Slayer 任务、拥有 Copper Slayer Permit
+  （Copper：2.5 万 GP + 1 万 Slayer 币；前置 Harvest Farm 10 次 + Satsgar 5 个任务）。
+- 区域环境：**食物治疗 -25%**；Desert 被动在战斗开始施加 **Desert Heat**（-15% 保护、-25% 命中）。
+- 结论：**为 Cooking 拿 NomadCookingPot/DesertSpiceJar 不值得**；优先 ChefsHat/RabbitOvenMitts/药水。
+
+## 九、新会话如何继续
+
+1. 读本 README + `MelvorBase.json`（静态数据）+ 对应脚本。
+2. 需要**当前状态**时，从游戏内 **Save Export** 重新导出，存成 `save.rtf`，然后：
+   ```bash
+   python3 -I decode_save.py save.rtf
+   ```
+   - 会输出角色/总等级/GP/Slayer 币/当前动作/全部技能等级
+   - 加 `--json out.json` 可导出结构化结果
+   - 加 `--bank` 输出银行全部物品与数量；`--item Slime --item Bone` 查询指定物品（查不到显示 0）
+     ```bash
+     python3 -I decode_save.py save.rtf --bank
+     python3 -I decode_save.py save.rtf --item Slime --item Bone
+     ```
+   - 银行每格格式：`[数量 int32][占位 bool][锁定 bool][物品 ID]`，**数量写在物品名之前**。
+     旧版解析器读的是物品名之后的 6 字节（下一格的数量+标志），会让整张库存表偏移一格
+     （例如 Slime 会读成下一格 Rainbow Slime 的 21，实际是 43,538）。`parse_bank()` 已修正，
+     并用相邻条目校验、按银行标签页汇总。
+   - 依赖 `dotnet`（`save_decode/` 里的 .NET Brotli 解压器；Python 的 brotli 解不了这个流）
+3. **战斗计算器** `combat_calc.py` 里的 `LV`、`LOADOUTS`、Astrology 加成是写死的，
+   换存档后要按 `decode_save.py` 的结果 + 当前装备手动更新。
+4. 游戏更新后先运行 `python3 -I extract_melvor_data.py` 重新提取 `MelvorBase.json`。
+5. 存档是**时间点快照**；装备/银行/占星状态需要以最新导出为准。
+
+## 十、注意事项
+
+- 以上战斗数值是**基础值**；装备、祈祷、药水、Mastery Guild 会改变结果。
+- 战斗模型目前**未纳入**：Toxic 特殊攻击的毒伤细节、套装效果、Agility charm、食物消耗、刷怪间隔。
+- 安全线按「最坏爆发 × 85% 阈值」估算；实际挂机请留足食物并定期检查。
+- 银行库存一律以 `decode_save.py --bank` / `--item` 为准；旧的库存读数因“数量读在物品名之后”导致整体偏移一格，已修正。
+- 游戏更新后重新运行 `extract_melvor_data.py` 即可获取新数据。
+
+## 十一、训练路径计算方法论
+
+这一节只写“怎么算”，具体结论按最新存档现算。
+
+### 11.1 先算目标经验
+
+1. 用 `decode_save.py` 读出当前技能等级和 XP。
+2. 经验曲线：累计经验 = `floor(0.25 × Σ floor(i + 300 × 2^(i/7)))`，等级上限 99。
+3. 目标经验 − 当前经验 = 需要补的 XP。
+
+### 11.2 Artisan 技能（Smithing / Crafting）
+
+数据在 `MelvorBase.json` 的 `Objects.ArtisanRecipe`。
+
+- **每次完成配方给一次 XP**，数值就是 `BaseExperience`；不是每个 step 各给一次，所以不要乘 `Steps`。
+- 每次耗时 = `Steps × BaseInterval / 1000` 秒（`BaseInterval` 是毫秒）。
+- 基础 XP/小时：
+
+```
+XP/h = BaseExperience × 3600 / (Steps × BaseInterval / 1000)
+```
+
+- 只考虑 `Requirements` 里对应技能（`Smithing` 或 `Crafting`）的 `Level` ≤ 当前等级的配方；同时检查 `DisplayRequirements` 是否有任务步骤、工具带、Mastery Guild 等额外门槛。
+
+### 11.3 Herblore
+
+数据在 `Objects.HerbloreRecipe`。
+
+- 一次 bottling 消耗一组材料、给一次 `BaseExperience`。
+- 每轮 bottling 要走完四段：`Preparing → Heating → Stirring → Bottling`，耗时是四段 `BaseInterval` 之和。
+- `MaxBottledCount = 10` 只是自动连续做 10 次 bottling，**不改变每小时经验**，只影响耗材速度。
+- 基础 XP/小时：
+
+```
+XP/h = BaseExperience × 3600 /
+       ((Preparing + Heating + Stirring + Bottling) / 1000)
+```
+
+### 11.4 读取库存
+
+```bash
+python3 -I decode_save.py save.rtf --bank
+python3 -I decode_save.py save.rtf --item Slime --item Bone
+```
+
+- 银行每格格式：`[数量 int32][是否占位 bool][是否锁定 bool][物品 ID]`，**数量写在物品名之前**。
+- 解析时要按标签页汇总，并用“相邻条目能对上”的方式校验，避免把统计字典里的数字误当成库存。
+- 库存是导出时的快照；每次规划前重新导出 `save.rtf`。
+
+### 11.5 材料链与可做次数
+
+1. 对每个候选配方，先按库存直接算：
+
+```
+可做次数 = min( floor(库存[材料] / 每份需求) )
+```
+
+2. 银行里没有的中间材料，按已知配方展开再算，例如：
+
+   - `Rope`：2 Wool → 3 Rope
+   - `String`：1 Flax → 3 String
+   - `Leather`：1 Cowhide → 2 Leather
+   - `Gold Bar`：1 Gold Ore → 1 Gold Bar
+   - `Steel Bar`：1 Iron Ore + 1 Coal → 1 Steel Bar
+   - `Ironsteel Spike`：1 Ironsteel Bar → 2 Spike
+   - `Empty Lantern`：5 Molten Glass → 8 Empty Lantern
+   - `Empty Vial`：2 Molten Glass → 20 Empty Vial
+   - `Crushed Bone`：1 Big Bone → 10 Crushed Bone
+
+3. 中间产物如果和主技能相同（例如 Crafting 做 Rope/String/Leather），其 XP 也要计入总 XP。
+4. 银行没有的原料，用 `MelvorBase.json` 查来源：`FarmingRecipe`、`WoodcuttingRecipe`、`MiningRecipe`、`FishingRecipe`、`ThievingRecipe`、`Enemy.Drops`、`ShopPurchase`、`RanchingAnimal.Products`、`HuntingAnimal.Products`。
+
+### 11.6 选路与校验
+
+1. 先按基础 XP/h 排序，挑当前等级能做的最高档配方。
+2. 用库存算出它最多能做多少次；做完后换下一个配方。
+3. 需要采集/打怪的材料，把采集时间也算进“有效 XP/h”：
+
+```
+有效 XP/h = 总 XP / (配方耗时 + 中间产物耗时 + 采集耗时)
+```
+
+4. 有时最高 XP/h 的配方会因为材料采集很慢，反而不如低一档但材料现成的配方；以有效 XP/h 为准。
+5. 最后核对：总 XP ≥ 目标经验；材料消耗 ≤ 库存 + 可获取量；目标等级的技能门槛满足。
+
+### 11.7 常见坑
+
+- 不要把 `Steps` 当成产出数量，也不要把 `BaseExperience` 按 step 重复乘。
+- Herblore 的 10 次 bottling 是自动循环，不是一次给 10 倍 XP。
+- 银行库存有多个标签页，同一物品可能出现在不同页；按页汇总，不要只读第一页。
+- 以上都是**基础值**；Mastery Guild、占星、工具带、药水会改变 XP/间隔。
+- 存档解码依赖 `dotnet`（`save_decode/` 里的 .NET Brotli 解压器）。

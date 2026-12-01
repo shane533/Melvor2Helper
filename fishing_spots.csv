@@ -1,0 +1,25 @@
+Id,DisplayName,Location,RequiredLevel,BaseXP,MinInterval_ms,MaxInterval_ms,AvgSeconds,XPPerHour,FishChance
+DeepBlue,Deep Blue,OpenOcean,98,409,22000,30000,26.00,56631,1
+SunlitStretch,Sunlit Stretch,OpenOcean,96,358,19000,29000,24.00,53700,0.9
+BountifulCorals,Bountiful Corals,CoralReef,95,315,18000,26000,22.00,51545,0.9
+LuminousAbyss,Luminous Abyss,GlowingDepths,93,285,14000,26000,20.00,51300,1
+SharkCove,Shark Cove,CoralReef,88,282,17000,25000,21.00,48343,0.9
+TunaRun,Tuna Run,OpenOcean,82,209,12000,22000,17.00,44259,0.8
+GlowingRift,Glowing Rift,GlowingDepths,78,207,13000,23000,18.00,41400,1
+VibrantShallows,Vibrant Shallows,CoralReef,73,152,11000,19000,15.00,36480,0.9
+GustyCliffside,Gusty Cliffside,WindyCoastline,67,134,10000,18000,14.00,34457,0.9
+MidnightCove,Midnight Cove,WindyCoastline,75,129,10000,17000,13.50,34400,0.8
+WindyBay,Windy Bay,WindyCoastline,62,77,5000,15000,10.00,27720,0.9
+SeaEdge,Sea Edge,LemvorPier,55,96,9000,19000,14.00,24686,0.9
+RockyShores,Rocky Shores,ShallowShores,44,68,6000,22000,14.00,17486,0.9
+ShimmeringDepths,Shimmering Depths,GlowingDepths,49,34,4000,10000,7.00,17486,1
+RapidRuns,Rapid Runs,ShrapnelRiver,39,54,9000,17000,13.00,14954,0.9
+PierWalk,Pier Walk,LemvorPier,32,42,6000,18000,12.00,12600,0.8
+LifebinderPool,Lifebinder Pool,LifebinderPool,69,129,20000,60000,40.00,11610,1
+PebbleBank,Pebble Bank,ShrapnelRiver,23,35,8000,16000,12.00,10500,0.9
+WindsweptShores,Windswept Shores,WindyCoastline,27,16,2000,10000,6.00,9600,0.9
+MoonlitStream,Moonlit Stream,ShrapnelRiver,35,22,6000,12000,9.00,8800,0.9
+DockWaters,Dock Waters,LemvorPier,18,25,5000,17000,11.00,8182,0.8
+QuietBend,Quiet Bend,ShrapnelRiver,12,17,6000,12000,9.00,6800,0.8
+CalmShallows,Calm Shallows,ShallowShores,6,13,5000,11000,8.00,5850,0.8
+ShallowPools,Shallow Pools,ShallowShores,1,8,4000,8000,6.00,4800,0.8
