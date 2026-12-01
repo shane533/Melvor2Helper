@@ -1,0 +1,174 @@
+﻿level,recipe,xp,steps,seconds,xp_per_hour,ingredients,products
+1,LeatherVambraces,5,2,4,4500,Leatherx1,LeatherVambracesx1
+1,Leather,3,1,2,5400,Cowhidex1,Leatherx2
+1,Bowstring,2,1,2,3600,Flaxx1,Bowstringx1
+3,LeatherBoots,6,2,4,5400,Leatherx1,LeatherBootsx1
+3,BasicSnare,5,1,2,9000,Stickx2 Stringx3 Stonex1,BasicSnarex1
+3,String,1,1,2,1800,Flaxx1,Stringx3
+5,LeatherCowl,10,3,6,6000,Leatherx2,LeatherCowlx1
+5,UnpoweredOrb,6,1,2,10800,MoltenGlassx3,UnpoweredOrbx1
+7,LeatherShield,11,3,6,6600,Leatherx2,LeatherShieldx1
+9,LeatherChaps,15,4,8,6750,Leatherx3,LeatherChapsx1
+10,BasicSmallBirdCatcher,10,1,2,18000,OakLogx1 Stringx3 Feathersx4,BasicSmallBirdCatcherx1
+10,EmptyVial,7,2,4,6300,MoltenGlassx2,EmptyVialx20
+11,LeatherBody,22,5,10,7920,Leatherx4,LeatherBodyx1
+12,ClimbingGloves,66,10,20,11880,Leatherx8 IronBarx8,ClimbingGlovesx1
+12,ClimbingBoots,66,10,20,11880,Leatherx6 SteelBarx2,ClimbingBootsx1
+12,ClimbingRope,66,10,20,11880,Woolx2 Flaxx5,ClimbingRopex1
+12,ClimbingHarness,66,10,20,11880,Leatherx3 IronBarx2 Ropex2,ClimbingHarnessx1
+12,Topaz,5,1,2,9000,UncutTopazx1,Topazx1
+15,HardLeatherVambraces,18,3,6,10800,Leatherx4,HardLeatherVambracesx1
+16,HardLeatherBoots,18,3,6,10800,Leatherx4,HardLeatherBootsx1
+17,HardLeatherCowl,25,4,8,11250,Leatherx5,HardLeatherCowlx1
+18,SulfurProtectionGloves,250,25,50,18000,HobforgeGlovesx1 MagicCowhidex4,SulfurProtectionGlovesx1
+18,AstralSilverTopazAmulet,32,3,6,19200,SilverBarx2 Topazx1 Stardustx1,AstralSilverTopazAmuletx1
+18,AstralSilverTopazRing,27,3,6,16200,SilverBarx1 Topazx1 Stardustx1,AstralSilverTopazRingx1
+18,HardLeatherShield,26,4,8,11700,Leatherx5,HardLeatherShieldx1
+18,SilverTopazAmulet,25,3,6,15000,SilverBarx2 Topazx1,SilverTopazAmuletx1
+18,SilverTopazRing,21,3,6,12600,SilverBarx1 Topazx1,SilverTopazRingx1
+20,HardLeatherChaps,39,5,10,14040,Leatherx6,HardLeatherChapsx1
+20,BasicButterflyKit,17,1,2,30600,Stickx1 Stringx3 GlassJarx1,BasicButterflyKitx1
+20,GlassJar,8,1,2,14400,MoltenGlassx2,GlassJarx1
+22,HardLeatherBody,48,6,12,14400,Leatherx7,HardLeatherBodyx1
+23,BasicNet,10,1,2,18000,Stickx2 Ropex1 Stringx3,BasicNetx1
+23,Rope,3,1,2,5400,Woolx2,Ropex3
+25,CanyonSupport,180,10,20,32400,Ropex5 WillowLogx10 SteelBarx10,CanyonSupportx1
+25,StuddedLeatherVambraces,30,4,8,13500,Leatherx2 IronBarx1,StuddedLeatherVambracesx1
+27,StuddedLeatherBoots,31,4,8,13950,Leatherx2 IronBarx1,StuddedLeatherBootsx1
+29,StuddedLeatherCowl,45,5,10,16200,Leatherx3 IronBarx2,StuddedLeatherCowlx1
+30,EmptyLantern,23,1,2,41400,MoltenGlassx5,EmptyLanternx8
+31,StuddedLeatherShield,50,5,10,18000,Leatherx3 IronBarx2,StuddedLeatherShieldx1
+32,AstralSilverSapphireAmulet,56,4,8,25200,SilverBarx2 Sapphirex1 Stardustx1,AstralSilverSapphireAmuletx1
+32,AstralSilverSapphireRing,49,4,8,22050,SilverBarx1 Sapphirex1 Stardustx1,AstralSilverSapphireRingx1
+32,SilverSapphireAmulet,46,4,8,20700,SilverBarx2 Sapphirex1,SilverSapphireAmuletx1
+32,SilverSapphireRing,39,4,8,17550,SilverBarx1 Sapphirex1,SilverSapphireRingx1
+32,Sapphire,10,1,2,18000,UncutSapphirex1,Sapphirex1
+33,StuddedLeatherChaps,66,6,12,19800,Leatherx4 IronBarx3,StuddedLeatherChapsx1
+35,StuddedLeatherBody,84,7,14,21600,Leatherx5 IronBarx4,StuddedLeatherBodyx1
+35,ChainmailVambraces,52,5,10,18720,Leatherx5 SteelBarx1,ChainmailVambracesx1
+37,ChainmailBoots,55,5,10,19800,Leatherx5 SteelBarx1,ChainmailBootsx1
+38,AstralGoldTopazAmulet,56,3,6,33600,GoldBarx2 Topazx1 Stardustx1,AstralGoldTopazAmuletx1
+38,AstralGoldTopazRing,48,3,6,28800,GoldBarx1 Topazx1 Stardustx1,AstralGoldTopazRingx1
+38,GoldTopazAmulet,45,3,6,27000,GoldBarx2 Topazx1,GoldTopazAmuletx1
+38,GoldTopazRing,37,3,6,22200,GoldBarx1 Topazx1,GoldTopazRingx1
+38,CactiFilter,33,5,10,11880,Woolx4 SilkbackFibrex1 SiltWebbingx1,CactiFilterx1
+38,FilteredVial,33,5,10,11880,EmptyVialx1 CactiFilterx1,FilteredVialx1
+39,ChainmailCowl,78,6,12,23400,Leatherx6 SteelBarx2,ChainmailCowlx1
+40,GasMask,33,10,20,5940,Woolx4 SilkbackFibrex1 Leatherx3,GasMaskx1
+41,ChainmailShield,93,6,12,27900,Leatherx6 SteelBarx2,ChainmailShieldx1
+43,ChainmailChaps,119,7,14,30600,Leatherx7 SteelBarx3,ChainmailChapsx1
+44,ReinforcedSnare,34,2,4,30600,Stickx2 ReinforcedStringx2 AdamantiteBarx1,ReinforcedSnarex1
+44,ReinforcedString,5,1,2,9000,Flaxx3,ReinforcedStringx3
+45,ChainmailBody,154,8,16,34650,Leatherx8 SteelBarx4,ChainmailBodyx1
+45,WeightedRockNet,33,5,10,11880,SwampSnakeskinx3 TeakLogx2 Stonex5 Ropex2 ReinforcedStringx2,WeightedRockNetx1
+45,NightreedBraid,12,2,4,10800,Nightreedx1,NightreedBraidx3
+46,BasicPitfallTrap,37,1,2,66600,AmbervineLeafx4 Stringx2 Stickx2 ThornbackLizardSpikex2,BasicPitfallTrapx1
+47,AstralSilverRubyAmulet,100,5,10,36000,SilverBarx2 Rubyx1 Stardustx1,AstralSilverRubyAmuletx1
+47,AstralSilverRubyRing,88,5,10,31680,SilverBarx1 Rubyx1 Stardustx1,AstralSilverRubyRingx1
+47,SilverRubyAmulet,83,5,10,29880,SilverBarx2 Rubyx1,SilverRubyAmuletx1
+47,SilverRubyRing,72,5,10,25920,SilverBarx1 Rubyx1,SilverRubyRingx1
+47,ReinforcedSmallBirdCatcher,32,2,4,28800,MapleLogx1 ReinforcedStringx2 HarpyFeatherx3,ReinforcedSmallBirdCatcherx1
+47,Ruby,18,1,2,32400,UncutRubyx1,Rubyx1
+48,AstralGoldSapphireAmulet,92,4,8,41400,GoldBarx2 Sapphirex1 Stardustx1,AstralGoldSapphireAmuletx1
+48,AstralGoldSapphireRing,79,4,8,35550,GoldBarx1 Sapphirex1 Stardustx1,AstralGoldSapphireRingx1
+48,GoldSapphireAmulet,75,4,8,33750,GoldBarx2 Sapphirex1,GoldSapphireAmuletx1
+48,GoldSapphireRing,64,4,8,28800,GoldBarx1 Sapphirex1,GoldSapphireRingx1
+49,ReinforcedNet,29,2,4,26100,Stickx2 Ropex2 ReinforcedStringx2,ReinforcedNetx1
+53,BasicLargeBirdNet,55,1,2,99000,MahoganyLogx1 Stringx3 Ropex3 RuniteBarx1,BasicLargeBirdNetx1
+54,IronsteelPitfallTrap,93,3,6,55800,SpikemossLeafx5 NightreedBraidx6 Stickx5 IronsteelSpikex3,IronsteelPitfallTrapx3
+54,GreenDragonhideLeather,20,1,2,36000,Cowhidex1 GreenDragonhidex1,GreenDragonhideLeatherx2
+55,ElkLeatherVambraces,85,6,12,25500,ElkLeatherx1,ElkLeatherVambracesx1
+55,ReinforcedButterflyKit,56,2,4,50400,Stickx1 Ropex1 ReinforcedStringx2 GlassJarx1,ReinforcedButterflyKitx1
+55,WarmHat,50,10,20,9000,ElkLeatherx5 Woolx10,WarmHatx1
+55,WarmBody,50,20,40,4500,ElkLeatherx8 Woolx25,WarmBodyx1
+55,WarmLegs,50,15,30,6000,ElkLeatherx7 Woolx20,WarmLegsx1
+55,WarmBoots,50,10,20,9000,ElkLeatherx5 Woolx10,WarmBootsx1
+55,WarmGloves,50,10,20,9000,ElkLeatherx5 Woolx10,WarmGlovesx1
+55,ElkLeather,42,1,2,75600,Cowhidex1 ElkHidex2,ElkLeatherx2
+57,ElkLeatherBoots,89,6,12,26700,ElkLeatherx1,ElkLeatherBootsx1
+58,AstralGoldRubyAmulet,139,5,10,50040,GoldBarx2 Rubyx1 Stardustx1,AstralGoldRubyAmuletx1
+58,AstralGoldRubyRing,123,5,10,44280,GoldBarx1 Rubyx1 Stardustx1,AstralGoldRubyRingx1
+58,GoldRubyAmulet,116,5,10,41760,GoldBarx2 Rubyx1,GoldRubyAmuletx1
+58,GoldRubyRing,100,5,10,36000,GoldBarx1 Rubyx1,GoldRubyRingx1
+59,ElkLeatherCowl,127,7,14,32657,ElkLeatherx2,ElkLeatherCowlx1
+61,ElkLeatherShield,146,7,14,37543,ElkLeatherx2,ElkLeatherShieldx1
+63,ElkLeatherChaps,190,8,16,42750,ElkLeatherx3,ElkLeatherChapsx1
+65,ShipSailRepair,2500,50,100,90000,YewLogx100 ReinforcedRopex10 SailClothx10 GreenDragonhidex50,NormalLogx1
+65,SailCloth,300,10,20,54000,Flaxx100 Silkx50 Woolx50 ElkLeatherx25,SailClothx1
+65,ElkLeatherBody,255,9,18,51000,ElkLeatherx4,ElkLeatherBodyx1
+65,HardElkLeatherVambraces,215,7,14,55286,ElkLeatherx4,HardElkLeatherVambracesx1
+65,AstralSilverEmeraldAmulet,198,6,12,59400,SilverBarx2 Emeraldx1 Stardustx1,AstralSilverEmeraldAmuletx1
+65,AstralSilverEmeraldRing,178,6,12,53400,SilverBarx1 Emeraldx1 Stardustx1,AstralSilverEmeraldRingx1
+65,SilverEmeraldAmulet,166,6,12,49800,SilverBarx2 Emeraldx1,SilverEmeraldAmuletx1
+65,ReinforcedRope,150,10,20,27000,Ropex2 SpiderSilkx2 SiltWebbingx1,ReinforcedRopex1
+65,SilverEmeraldRing,148,6,12,44400,SilverBarx1 Emeraldx1,SilverEmeraldRingx1
+65,Emerald,36,1,2,64800,UncutEmeraldx1,Emeraldx1
+66,ReinforcedPitfallTrap,86,2,4,77400,SpikemossLeafx4 ReinforcedStringx2 Stickx3 ThornbackLizardSpikex2,ReinforcedPitfallTrapx1
+66,StripedHyenaLeather,47,1,2,84600,Cowhidex1 StripedHyenaHidex1,StripedHyenaLeatherx2
+66,BlueDragonhideLeather,29,1,2,52200,Cowhidex1 BlueDragonhidex1,BlueDragonhideLeatherx2
+67,HardElkLeatherBoots,218,7,14,56057,ElkLeatherx4,HardElkLeatherBootsx1
+69,HardElkLeatherCowl,266,8,16,59850,ElkLeatherx5,HardElkLeatherCowlx1
+71,HardElkLeatherShield,285,8,16,64125,ElkLeatherx5,HardElkLeatherShieldx1
+73,HardElkLeatherChaps,336,9,18,67200,ElkLeatherx6,HardElkLeatherChapsx1
+73,ReinforcedLargeBirdNet,118,2,4,106200,MagicLogx1 ReinforcedStringx2 Ropex3 DawnsteelBarx1,ReinforcedLargeBirdNetx1
+73,BasicSpiritBox,66,1,2,118800,MagicLogx1 DecayRunex15,BasicSpiritBoxx1
+74,RedDragonhideLeather,33,1,2,59400,Cowhidex1 RedDragonhidex1,RedDragonhideLeatherx2
+75,HardElkLeatherBody,405,10,20,72900,ElkLeatherx7,HardElkLeatherBodyx1
+75,SilverBlackOpalAmulet,288,6,12,86400,SilverBarx2 BlackOpalx1,SilverBlackOpalAmuletx1
+75,SilverBlackOpalRing,267,6,12,80100,SilverBarx1 BlackOpalx1,SilverBlackOpalRingx1
+75,StuddedElkLeatherVambraces,240,8,16,54000,ElkLeatherx2 AdamantiteBarx1,StuddedElkLeatherVambracesx1
+77,StuddedElkLeatherBoots,245,8,16,55125,ElkLeatherx2 AdamantiteBarx1,StuddedElkLeatherBootsx1
+78,AstralGoldEmeraldAmulet,233,6,12,69900,GoldBarx2 Emeraldx1 Stardustx1,AstralGoldEmeraldAmuletx1
+78,AstralGoldEmeraldRing,208,6,12,62400,GoldBarx1 Emeraldx1 Stardustx1,AstralGoldEmeraldRingx1
+78,GoldEmeraldAmulet,196,6,12,58800,GoldBarx2 Emeraldx1,GoldEmeraldAmuletx1
+78,GoldEmeraldRing,173,6,12,51900,GoldBarx1 Emeraldx1,GoldEmeraldRingx1
+79,StuddedElkLeatherCowl,346,9,18,69200,ElkLeatherx3 AdamantiteBarx2,StuddedElkLeatherCowlx1
+80,FortifiedSnare,119,3,6,71400,Stickx2 FortifiedStringx1 DawnsteelBarx1,FortifiedSnarex1
+80,FortifiedString,29,1,2,52200,SpiderSilkx1 SpiritStrandx1,FortifiedStringx3
+81,StuddedElkLeatherShield,377,9,18,75400,ElkLeatherx3 AdamantiteBarx2,StuddedElkLeatherShieldx1
+81,ReinforcedSpiritBox,93,2,4,83700,HardOakLogx1 BloodRunex15,ReinforcedSpiritBoxx1
+82,FortifiedSmallBirdCatcher,102,3,6,61200,HardOakLogx1 FortifiedStringx1 GiantEagleFeatherx2,FortifiedSmallBirdCatcherx1
+83,StuddedElkLeatherChaps,487,10,20,87660,ElkLeatherx4 AdamantiteBarx3,StuddedElkLeatherChapsx1
+84,BlackSpiritBox,201,2,4,180900,BlackOpalx1 HardOakLogx1 AstralRunex15,BlackSpiritBoxx2
+84,FortifiedNet,82,3,6,49200,Stickx2 Ropex3 FortifiedStringx1,FortifiedNetx1
+84,BlackDragonhideLeather,44,1,2,79200,Cowhidex1 BlackDragonhidex1,BlackDragonhideLeatherx2
+85,StuddedElkLeatherBody,624,11,22,102109,ElkLeatherx5 AdamantiteBarx4,StuddedElkLeatherBodyx1
+85,CaribouLeatherVambraces,238,9,18,47600,CaribouLeatherx1,CaribouLeatherVambracesx1
+85,CaribouLeather,151,1,2,271800,Cowhidex1 CaribouHidex3,CaribouLeatherx2
+85,FortifiedButterflyKit,119,3,6,71400,Stickx1 Ropex1 FortifiedStringx1 GlassJarx1,FortifiedButterflyKitx1
+86,GoldBlackOpalAmulet,358,7,14,92057,GoldBarx2 BlackOpalx1,GoldBlackOpalAmuletx1
+86,GoldBlackOpalRing,333,7,14,85629,GoldBarx1 BlackOpalx1,GoldBlackOpalRingx1
+86,FortifiedLargeBirdNet,188,3,6,112800,HardOakLogx1 FortifiedStringx1 Ropex3 DragoniteBarx1,FortifiedLargeBirdNetx1
+87,CaribouLeatherBoots,229,9,18,45800,CaribouLeatherx1,CaribouLeatherBootsx1
+88,FortifiedPitfallTrap,139,3,6,83400,Duskleafx4 FortifiedStringx1 Stickx4 BloodhawkSpikex2,FortifiedPitfallTrapx1
+89,CaribouLeatherCowl,311,10,20,55980,CaribouLeatherx2,CaribouLeatherCowlx1
+90,AstralSilverDiamondAmulet,299,7,14,76886,SilverBarx2 Diamondx1 Stardustx1,AstralSilverDiamondAmuletx1
+90,AstralSilverDiamondRing,271,7,14,69686,SilverBarx1 Diamondx1 Stardustx1,AstralSilverDiamondRingx1
+90,BasicToragTrap,267,1,2,480600,MagicLogx1 AmbervineLeafx2 Stickx6 Stringx5 Ropex3 RuniteBarx1 BloodhawkSpikex4,BasicToragTrapx1
+90,SilverDiamondAmulet,254,7,14,65314,SilverBarx2 Diamondx1,SilverDiamondAmuletx1
+90,SilverDiamondRing,228,7,14,58629,SilverBarx1 Diamondx1,SilverDiamondRingx1
+90,ToragLeather,160,1,2,288000,Cowhidex1 ToragHidex3,ToragLeatherx2
+90,FortifiedSpiritBox,126,3,6,75600,RedwoodLogx1 SoulRunex15,FortifiedSpiritBoxx1
+90,Diamond,59,1,2,106200,UncutDiamondx1,Diamondx1
+91,CaribouLeatherShield,332,10,20,59760,CaribouLeatherx2,CaribouLeatherShieldx1
+92,AstralGoldDiamondAmulet,305,7,14,78429,GoldBarx2 Diamondx1 Stardustx1,AstralGoldDiamondAmuletx1
+92,SandWurmLeather,295,1,2,531000,Cowhidex1 SandWurmHidex3,SandWurmLeatherx2
+92,AstralGoldDiamondRing,275,7,14,70714,GoldBarx1 Diamondx1 Stardustx1,AstralGoldDiamondRingx1
+92,GoldDiamondAmulet,259,7,14,66600,GoldBarx2 Diamondx1,GoldDiamondAmuletx1
+92,GoldDiamondRing,231,7,14,59400,GoldBarx1 Diamondx1,GoldDiamondRingx1
+92,StormLynxLeather,199,1,2,358200,Cowhidex1 StormLynxHidex3,StormLynxLeatherx2
+92,DragonruneSnare,166,4,8,74700,Stickx2 FortifiedStringx1 DragonruneBarx1,DragonruneSnarex1
+92,StormDragonhideLeather,103,1,2,185400,Cowhidex1 StormDragonhidex3,StormDragonhideLeatherx2
+93,CaribouLeatherChaps,419,11,22,68564,CaribouLeatherx3,CaribouLeatherChapsx1
+94,ReinforcedToragTrap,298,1,2,536400,HardOakLogx1 SpikemossLeafx3 Stickx6 ReinforcedStringx4 Ropex4 DawnsteelBarx1 BloodhawkSpikex4,ReinforcedToragTrapx1
+95,CaribouLeatherBody,522,12,24,78300,CaribouLeatherx4,CaribouLeatherBodyx1
+97,FortifiedToragTrap,373,1,2,671400,RedwoodLogx1 Duskleafx4 Stickx6 FortifiedStringx2 Ropex5 DragoniteBarx1 BloodhawkSpikex4,FortifiedToragTrapx1
+97,AstralSilverJadestoneAmulet,352,8,16,79200,SilverBarx2 Jadestonex1 Stardustx1,AstralSilverJadestoneAmuletx1
+97,AstralSilverJadestoneRing,321,8,16,72225,SilverBarx1 Jadestonex1 Stardustx1,AstralSilverJadestoneRingx1
+97,SilverJadestoneAmulet,301,8,16,67725,SilverBarx2 Jadestonex1,SilverJadestoneAmuletx1
+97,SilverJadestoneRing,272,8,16,61200,SilverBarx1 Jadestonex1,SilverJadestoneRingx1
+97,Jadestone,88,1,2,158400,UncutJadestonex1,Jadestonex1
+98,AstralGoldJadestoneAmulet,362,8,16,81450,GoldBarx2 Jadestonex1 Stardustx1,AstralGoldJadestoneAmuletx1
+98,AstralGoldJadestoneRing,329,8,16,74025,GoldBarx1 Jadestonex1 Stardustx1,AstralGoldJadestoneRingx1
+98,GoldJadestoneAmulet,310,8,16,69750,GoldBarx2 Jadestonex1,GoldJadestoneAmuletx1
+98,GoldJadestoneRing,279,8,16,62775,GoldBarx1 Jadestonex1,GoldJadestoneRingx1

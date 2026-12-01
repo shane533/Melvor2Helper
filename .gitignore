@@ -3,3 +3,4 @@ __pycache__/
 .DS_Store
 save_decode/bin/
 save_decode/obj/
+save_decoded.bin

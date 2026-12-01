@@ -1,20 +1,22 @@
-# Melvor Idle 2 离线数据 & 规划（钓鱼 / Beastcrafting / 战斗）
+# Melvor Idle 2 离线数据 & 规划（钓鱼 / Beastcrafting / 战斗 / Crafting）
 
 ## 一、游戏与文件位置
 
 - 游戏：**Melvor Idle 2**（Steam 版，Godot 4.7 + C#/.NET）
-- 安装目录：
+- macOS 安装目录：
   `~/Library/Application Support/Steam/steamapps/common/Melvor Idle 2/`
-- 运行中的进程：
-  `.../Melvor2.app/Contents/MacOS/Melvor2`
+- Windows 安装目录：
+  `D:\Steam\steamapps\common\Melvor Idle 2\`（默认在 Steam 库根目录下）
 
-| 内容 | 路径 |
-|---|---|
-| 静态游戏数据（所有物品/配方/怪物…） | `Melvor2.app/Contents/Resources/Melvor2.pck` 内的 `Data/Packages/MelvorBase.json` |
-| 游戏逻辑（C#） | `Melvor2.app/Contents/Resources/data_GamesByMalcs.Melvor2_macos_arm64/GamesByMalcs.Melvor2.dll` |
-| 存档 | `~/Library/Application Support/Games By Malcs/Melvor Idle 2/steam/<SteamID>/saves/save_*.sav` |
-| 存档备份 | 同目录 `save_backups/*.bak` |
-| 设置 | `~/Library/Application Support/Games By Malcs/Melvor Idle 2/device_settings/` |
+| 内容 | macOS | Windows |
+|---|---|---|
+| 静态游戏数据 | `Melvor2.app/Contents/Resources/Melvor2.pck` 内的 `Data/Packages/MelvorBase.json` | `Melvor2.exe` 尾部（偏移约 576,512,400，未压缩明文 JSON） |
+| 游戏逻辑（C#） | `.../data_GamesByMalcs.Melvor2_macos_arm64/GamesByMalcs.Melvor2.dll` | `...\data_GamesByMalcs.Melvor2_windows_x86_64\GamesByMalcs.Melvor2.dll` |
+| 存档 | `~/Library/Application Support/Games By Malcs/Melvor Idle 2/steam/<SteamID>/saves/save_*.sav` | `%APPDATA%\Games By Malcs\Melvor Idle 2\steam\<SteamID>\saves\save_*.sav` |
+| 存档备份 | 同目录 `save_backups/*.bak` | 同目录 `save_backups/*.bak` |
+
+> Windows 的 `Melvor2.exe` 里可以直接扫到明文 JSON（`{"Namespace": "MelvorBase", ...}`），
+> 不必先解 pck；`extract_melvor_data.py` 的 pck 逻辑在 Windows 上同样可用。
 
 `MelvorBase.json` 是未加密的纯 JSON（约 15 MB），`Objects` 下按类型存放全部数据：
 `Item`(1811)、`FishingRecipe`(24)、`FishingLocation`(8)、`WoodcuttingRecipe`(22)、
@@ -25,20 +27,31 @@
 
 | 文件 | 用途 |
 |---|---|
-| `MelvorBase.json` | 从 pck 中提取的完整静态数据 |
-| `extract_melvor_data.py` | 重新从 pck 提取数据（游戏更新后运行一次） |
+| `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
+| `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | Beastcrafting 33→45 的 Hunting/Crafting 全链条规划 |
+| `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排 |
+| `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
 | `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h |
 | `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |
+| `decode_save_win.ps1` | **Windows 版解码器**：直接读 `.sav`（或导出的 base64），用 PowerShell 的 BrotliStream 解压，**不需要 dotnet** |
 | `save_decode/` | .NET Brotli 解压小工具（`decode_save.py` 内部调用） |
-| `save.rtf` | 游戏内导出的存档字符串（base64，RTF 格式） |
+| `save.rtf` | 游戏内导出的存档字符串（base64，RTF 格式，2026-11-30 快照） |
+| `save_decoded.bin` | 最近一次解压出的二进制存档（工作文件，git 忽略） |
 
 ```bash
 python3 -I extract_melvor_data.py          # 重新提取 MelvorBase.json
 python3 -I fishing_plan.py                 # 钓鱼表格 + 最优路线
 python3 -I beastcrafting_plan.py           # Beastcrafting 规划
 python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
+python3 -I crafting_plan.py --target 60    # Crafting：按当前库存排 60 级
+```
+
+```powershell
+# Windows：解压最新存档并规划
+.\decode_save_win.ps1
+python -I crafting_plan.py --target 60
 ```
 
 ## 三、经验曲线与通用机制
@@ -447,21 +460,25 @@ XP/h = BaseExperience × 3600 / (Steps × BaseInterval / 1000)
 ```
 
 - 只考虑 `Requirements` 里对应技能（`Smithing` 或 `Crafting`）的 `Level` ≤ 当前等级的配方；同时检查 `DisplayRequirements` 是否有任务步骤、工具带、Mastery Guild 等额外门槛。
+- 这条公式已用 2026-11-29 的存档统计交叉验证（12,718 次制作 / 30.45M ms / Steps 加权平均 1.29），详见第十二节；配套脚本 `crafting_plan.py`。
 
 ### 11.3 Herblore
 
 数据在 `Objects.HerbloreRecipe`。
 
-- 一次 bottling 消耗一组材料、给一次 `BaseExperience`。
-- 每轮 bottling 要走完四段：`Preparing → Heating → Stirring → Bottling`，耗时是四段 `BaseInterval` 之和。
-- `MaxBottledCount = 10` 只是自动连续做 10 次 bottling，**不改变每小时经验**，只影响耗材速度。
+- 一批（brew）= `Preparing → Heating → Stirring` 各一次，然后连续 **灌装 N 次（N ≤ MaxBottledCount = 10）**。
+- **每次灌装消耗一组材料、给一次 `BaseExperience`**（游戏里显示的就是单次灌装的经验）。所以一批的 XP = N × BaseExperience。
+- 一批耗时 = `Preparing + Heating + Stirring + N × Bottling`。
 - 基础 XP/小时：
 
 ```
-XP/h = BaseExperience × 3600 /
-       ((Preparing + Heating + Stirring + Bottling) / 1000)
+XP/h = N × BaseExperience × 3600 /
+       ((Preparing + Heating + Stirring + N × Bottling) / 1000)      , N ≤ 10
 ```
 
+> 2026-12-02 更正：此前这里写的是「MaxBottledCount 不改变每小时经验」，实际正好相反——
+> 因为每次灌装都给经验，一批 10 灌 = 10 倍经验，而 Preparing/Heating/Stirring 只付一次。
+> 存档交叉验证：7,564 次灌装 × BaseExperience = 128,624，实际 124,086（差 3.7%）。详见第十三节。
 ### 11.4 读取库存
 
 ```bash
@@ -517,3 +534,99 @@ python3 -I decode_save.py save.rtf --item Slime --item Bone
 - 银行库存有多个标签页，同一物品可能出现在不同页；按页汇总，不要只读第一页。
 - 以上都是**基础值**；Mastery Guild、占星、工具带、药水会改变 XP/间隔。
 - 存档解码依赖 `dotnet`（`save_decode/` 里的 .NET Brotli 解压器）。
+
+---
+
+## 十二、Crafting 专项（2026-12-01 补充）
+
+这一节是把另一台机器（Windows）上做的 Crafting 分析并入本项目的结果，配套脚本 `crafting_plan.py`、说明 `crafting_plan.md`。
+
+### 12.1 机制结论（与 11.2 一致，并做了存档交叉验证）
+
+- 一次制作耗时 = `BaseInterval × Steps`（`RecipeHealth`），出货时给一次 `BaseExperience`，材料只扣一次。
+- `XP/秒 = BaseExperience ÷ (Steps × BaseInterval / 1000)`。
+- 验证：2026-11-29 存档里 Crafting 完成 12,718 次、总耗时 30,453,000 ms，
+  按产物数量折算的动作数 × Steps 加权平均是 **1.29 步**，`1.29 × 2s = 2.58s`，与实测 2.39s 同量级；
+  「每动作 2s」模型预测 26.2M ms、「每步 2s」模型预测 33.7M ms，实测 30.45M ms。
+  **结论：多步配方必须按 Steps 计时间，不能按每件 2 秒算。**（此前有过一次误判，已在这份文档里更正。）
+
+### 12.2 银行库存解析（跨平台一致）
+
+- 每格：`[int32 数量][bool 占位][bool 锁定][物品 ID]`，**数量在物品名之前**。
+- 必须用相邻条目首尾相接来校验 + 按标签页汇总，否则会把统计字典的数字当库存（会整体偏移一格）。
+- `decode_save.py::parse_bank()` 与 `crafting_plan.py::parse_bank()` 在同一份存档上结果一致。
+
+### 12.3 星光（Astral）配方是 Astrology 解锁，不是等级
+
+- 所有 `Astral*` 配方在 `MelvorBase.json` 里只有 Level 要求，实际由 **Astrology 星座节点**解锁；
+  没点出来时界面里不显示。
+- `crafting_plan.py` 默认排除它们；解锁后加 `--with-astral` 重算。
+
+### 12.4 当前示例（2026-12-01 存档）
+
+Crafting **221,419 XP / 57 级** → 60 级还差 52,321：
+
+| 动作 | 次数 | 单次 XP | 耗时 |
+|---|---:|---:|---:|
+| BasicLargeBirdNet（Lv53，1 步） | 291 | 55 | 9.7 分 |
+| ElkLeather（Lv55，1 步） | 165 | 42 | 5.5 分 |
+| String 备料（1 步） | 535 | 1 | 17.8 分 |
+| BasicLargeBirdNet | 535 | 55 | 17.8 分 |
+
+合计 **1,526 次动作 ≈ 0.85 小时**。详见 `crafting_plan.md`。
+
+### 12.5 Windows 工作流
+
+```powershell
+.\decode_save_win.ps1            # %APPDATA%\...\saves\save_*.sav → save_decoded.bin
+python -I crafting_plan.py --target 60
+python -I crafting_plan.py --bank
+python -I crafting_plan.py --items Leather,RuniteBar,ElkHide
+python -I crafting_plan.py --csv crafting_recipes.csv
+```
+
+### 12.6 本次合并清单
+
+- 新增 `crafting_plan.py`（通用 Crafting 规划：按库存 + XP/秒 贪心，支持 `--target/--bank/--items/--with-astral/--csv`）
+- 新增 `crafting_plan.md`（机制、库存格式、星光锁定、示例路线）
+- 新增 `herblore_plan.py` / `herblore_plan.md`（Herblore：四段间隔、瓶子/骨粉自动处理、按等级段出路线）
+- 新增 `crafting_recipes.csv`（173 条 Crafting 配方：Steps / 秒数 / XP per hour / 材料 / 产物）
+- 新增 `decode_save_win.ps1`（Windows 无需 dotnet 的 Brotli 解码器）
+- 新增 `save_decoded.bin`（最新存档快照，供 `crafting_plan.py` 直接使用，已加入 .gitignore）
+- `extract_melvor_data.py` 扩展为跨平台：自动探测 macOS 的 pck，或直接扫描 Windows 的 `Melvor2.exe`
+- 更新本 README：Windows 路径、文件清单、Crafting 专项、机制交叉验证
+
+---
+
+## 十三、Herblore 专项（2026-12-02 补充）
+
+配套脚本 `herblore_plan.py`，说明 `herblore_plan.md`。
+
+### 13.1 机制（已更正）
+
+- 一批 = `Preparing → Heating → Stirring` 各一次 + 连续 **灌装 N 次（N ≤ 10）**。
+- **每次灌装给一次 `BaseExperience`**、消耗 1 套材料、产出 15 份成品；一批 XP = N × BaseExperience。
+- 一批耗时 = `Prep + Heat + Stir + N × Bottling`。
+- 存档验证：7,564 次灌装 × BaseExperience = 128,624（实际 124,086，差 3.7%）；
+  按 `phases + 10×bottling` 估的总时长 11.9h（实际记录 10.8h）。
+
+### 13.2 当前示例（2026-12-01 存档：Herblore 52）
+
+52 → 60 共 149,654 XP，路线：
+
+| 阶段 | 配方 | 灌装 | XP/小时 | 耗时 |
+|---|---|---:|---:|---:|
+| 52 | RangedPotionP2A / P2B | 197 | 23,040 | 0.28h |
+| 52–55 | MeleePotionP2B | 1,250 | 20,880 | 1.73h |
+| 55–60 | SlowPotionP2A | 3,151 | 40,800 | 2.62h |
+| — | 补瓶子（沙→玻璃→瓶） | 254 批 | — | 0.56h |
+
+**合计 ≈ 5.6 小时**（金币只花约 1,820）。物料：瓶子约 6,041（库存 971）、骨粉约 4,401（大骨 548 现磨）、
+Mantalyme 3,151、Slime 6,302、BugDust 3,750、MithrilArrows 628、OakBow 40。
+
+### 13.3 用法
+
+```powershell
+python -I herblore_plan.py --target 60
+python -I herblore_plan.py --table
+```
