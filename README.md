@@ -33,7 +33,8 @@
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | Beastcrafting 33→45 的 Hunting/Crafting 全链条规划 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
-| `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h |
+| `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h；自动排除任务区域/非固定区域怪 |
+| `mq16_17_plan.md` | **MQ16/MQ17 全流程计划**：Farming 63、Smithing/Crafting 65、材料预留、GreenDragonhide 获取修正、MQ17 战斗安全挂机（逐击判据、Rune/Dragon 档位、装备与训练路径），以及战斗掉落推荐（固定区域特殊装备） |
 | `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |
 | `decode_save_win.ps1` | **Windows 版解码器**：直接读 `.sav`（或导出的 base64），用 PowerShell 的 BrotliStream 解压，**不需要 dotnet** |
 | `save_decode/` | .NET Brotli 解压小工具（`decode_save.py` 内部调用） |
@@ -205,14 +206,14 @@ python -I crafting_plan.py --target 60
 | 类型 | 怪物 | 区域 | XP/h |
 |---|---|---|---:|
 | 近战 | Drake | Dragon's Pass | ~24,800 |
-| 近战 | Tainted Treant | Act 1 - Tree Trimming | ~24,100 |
 | 近战 | Harpy | Towering Divide | ~23,000 |
+| 近战 | Murkwood Spinner | Murkwoods | ~20,500 |
 | 远程 | Murkwood Weaver | Murkwoods | ~21,700 |
-| 远程 | Tainted Treant | Act 1 - Tree Trimming | ~20,400 |
-| 魔法 | Soulsmith Whelp | Act 2 - Starlit Sky | ~23,200 |
+| 远程 | Silkback Scarab | Silted Oasis | ~16,900 |
 | 魔法 | Wyvern | Dragon's Pass | ~19,100 |
+| 魔法 | Oak Treant | Misty Thicket | ~18,200 |
 
-> XP/h 为 **技能 + HP 总经验**；区域是否已解锁未过滤（Act 1/2 为任务区域，Drake 需 Dragon's Pass 解锁）。
+> XP/h 为 **技能 + HP 总经验**；已排除任务怪（Tainted Treant、Soulsmith Whelp 等）：任务结束后对应区域/怪物无法再选择，不能作为常驻刷点（`combat_calc.py` 已同步过滤）。Drake/Wyvern 需 Dragon's Pass 解锁（Slayer 40 + Copper Slayer Permit）；Murkwoods 需 Copper Slayer Permit。战斗掉落/特殊装备推荐见 `mq16_17_plan.md` 文末附录第 8 节。
 
 ### 5.6 Astrology / Agility
 
@@ -353,10 +354,10 @@ python3 -I combat_calc.py
 | NightreedSeed | Crescent Lake 的 Spitterfish（26%/击杀） | 战斗副产 |
 
 **补充来源：**
-- 鸟巢（Woodcutting）：任意普通树 **9 巢/小时**，每巢 6–9 个作物种子（土豆/洋葱/小麦/生菜等）+ 少量树种子。
+- 鸟巢（Woodcutting）：基础约 **9 巢/小时**（0.25%/次命中），每巢 6–9 个**作物/药草种子**（土豆/洋葱/小麦/生菜等）；Melvor 2 的鸟巢**不含树种子**。
 - 战斗副产：Scarecrow（Corrupted Farmlands）掉土豆/洋葱/Penril/Sourweed；Carrion Crow（Toxic Bog）掉 Oxilyme；Harpy（Towering Divide）掉 Sporlyle。
 - Arena 种子包：HerbSeedPackI 300 代币、II 1350 代币。
-- 商店：Barrentoe 1 万金币；树种子 10 万–100 万。
+- 商店：Barrentoe 1 万金币；果树种子 Banana/Apple 10 万、Cherry 20 万、Peach 30 万、Orange 50 万、Mango 100 万；**普通树（Oak/Willow/Teak/Maple/Mahogany/Yew）种子不在商店出售**，只能靠 Woodcutting 砍对应树掉落。
 - **耕种本身不返还种子**（数据里没有 SeedReturn 机制）。
 
 **最快路径：** 现在用 MarketSeedStall + Herbalist；用 Herbalist 把 Thieving 65→70（约 10 小时，顺带 ~2,000 药草种子），然后换 CapitalSeedStall。

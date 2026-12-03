@@ -175,13 +175,24 @@ if __name__=='__main__':
         print(f"{k:7} stance={p['stance']:10} maxHit={p['mh']:>4} acc={p['acc']:>6} prot={p['prot']:>4} power={p['power']:>5} interval={p['interval']}s")
     print()
     # rank enemies per style
+    # 固定区域映射：排除任务区域/任务步骤区域，以及没有固定 CombatArea 的副本 boss
+    # （任务结束后这些区域/怪物无法再选择，不能作为常驻刷点）
     area_of={}
     for a in O['CombatArea']:
+        cat=a.get('Category','')
+        reqs=a.get('UnlockRequirements') or []
+        is_quest = cat == 'MelvorBase:Quests' or any(
+            str(r.get('Type','')).endswith('QuestStepActive') for r in reqs)
+        if is_quest:
+            continue
         for eid in a.get('Enemies',[]):
             area_of[eid.split(':')[-1]]=a.get('DisplayName',a['Id'])
+    allowed=set(area_of)
+    print(f"（已过滤任务区域/非固定区域怪：{len(ENEMIES)-len(allowed)} 只，只保留固定 CombatArea）")
     for key in ['melee','ranged','magic']:
         rows=[]
         for eid,e in ENEMIES.items():
+            if eid not in allowed: continue
             if not e.get('Stances'): continue
             pr=enemy_profile(e,key)
             hp=enemy_lv(e,'Hitpoints')
