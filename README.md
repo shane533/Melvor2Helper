@@ -33,6 +33,8 @@
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | Beastcrafting 33→45 的 Hunting/Crafting 全链条规划 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
+| `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
+| `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
 | `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h；自动排除任务区域/非固定区域怪 |
 | `mq16_17_plan.md` | **MQ16/MQ17 全流程计划**：Farming 63、Smithing/Crafting 65、材料预留、GreenDragonhide 获取修正、MQ17 战斗安全挂机（逐击判据、Rune/Dragon 档位、装备与训练路径），以及战斗掉落推荐（固定区域特殊装备） |
 | `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |
@@ -47,6 +49,8 @@ python3 -I fishing_plan.py                 # 钓鱼表格 + 最优路线
 python3 -I beastcrafting_plan.py           # Beastcrafting 规划
 python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
 python3 -I crafting_plan.py --target 60    # Crafting：按当前库存排 60 级
+python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 74→99
+python3 -I cooking_plan.py --bin save_decoded.bin # Cooking：按当前库存/装备排路线
 ```
 
 ```powershell
@@ -631,3 +635,133 @@ Mantalyme 3,151、Slime 6,302、BugDust 3,750、MithrilArrows 628、OakBow 40。
 python -I herblore_plan.py --target 60
 python -I herblore_plan.py --table
 ```
+
+---
+
+## 十四、Mining 专项（2026-12-07 补充）
+
+配套脚本 `mining_plan.py`，说明 `mining_plan.md`。
+
+### 14.1 机制（反编译 `MiningActionComponent` 确认）
+
+- 所有矿点 `BaseInterval = 1500ms`。
+- **XP 只在岩石破碎时结算**；未破不给经验。
+- `p = clamp(BaseProductChance × (1 + Σ PercentIncreaseRockBreakChance), 0, 1)`。
+- 进度条：每次未破 `progress += p`，`progress >= 0.9999` 必破；期望动作数 `E = Σ_{j=0..K-1}(1-p)^j`，`K = ceil((0.9999 - MinimumProspecting)/p)`。
+- `XP/小时 = BaseExperience / E × 3600 / (Interval/1000)`。
+
+### 14.2 当前示例（2026-12-07 存档：Mining 74）
+
+74 → 99 纯经验最快：
+
+| 等级段 | 矿点 | XP/小时 | 本段耗时 |
+|---|---|---:|---:|
+| 74–84 | Emerald | 47,469 | 45.3h |
+| 85–96 | Dragonite Ore | 51,196 | 145.2h |
+| 97–99 | Jadestone | 52,313 | 44.8h |
+
+**合计约 235 小时（9.8 天）。**
+
+当前装备/购买/宠物/占星合计：Ore ×2.34、Gem ×2.11、Essence ×1.70、Quests ×1.10。
+
+- 当前挖的 Dawnsteel Ore 是 45,190 XP/h，比 Emerald 慢约 5%。
+- 90 级 Diamond（49,176）仍低于 Dragonite（51,196），不用换。
+- DenseCoal 理论最高（81,758 XP/h），但需要 Agility 80 + MapToDenseCave + 50 次 DenseCaveTrail；当前不可用。用 `--densecoal` 查看假设路线（约 153.6h）。
+
+### 14.3 用法
+
+```bash
+python3 -I mining_plan.py --bin save_decoded.bin
+python3 -I mining_plan.py --target 85
+python3 -I mining_plan.py --densecoal
+```
+
+脚本会自动从存档读取 Mining 工具带、已购 Pickaxe Head/涂层、宠物、占星节点和银行库存；换装备后重跑即可。
+
+---
+
+## 十五、Cooking 专项（2026-12-08 补充）
+
+配套脚本 `cooking_plan.py`，说明 `cooking_plan.md`。
+
+### 15.1 机制（反编译 `CookingActionComponent` 确认）
+
+- 每次动作固定 `BaseInterval`（当前全部 3s）。
+- **XP 只在成功时结算**：`BaseExperience × SuccessChance`。
+- `SuccessChance = clamp((69 + Proficiency) / (69 + Difficulty), 0, 1)`。
+- `Proficiency = Cooking 等级 + Σ FlatProficiency`（全局/分类/配方匹配）。
+- `XP/小时 = BaseExperience × SuccessChance × 3600 / (Interval/1000)`。
+- `PreservationChance` 只影响材料消耗，不影响 XP。
+
+### 15.2 当前示例（2026-12-08 存档：Cooking 71）
+
+当前装备：ChefsHat；背包有 RabbitOvenMitts（建议装上）、CookingPotionP1A；
+6 个 Cookstation 全买；宠物 P；无 Vale 占星。
+
+当前库存最快（贪心，`--min-rate 15000`）：
+
+- ApplePancake ×1,211：约 15.8 万 XP / 1.0h（商店 SweetDough，156k XP/h）
+- CodSushi ×2,246：约 17.2 万 XP / 1.9h（SushiBase 537 + 商店 1,462）
+- SeaBass ×1,991：约 13.4 万 XP / 1.7h
+- LionfishSoup / Lionfish、GlowingJellyfish ×3,668、Cod、Lobster 等补尾
+- **合计约 126 万 XP / 19.5h，71 → 80 级**
+
+库存用完后（80→99）主要靠可再生路线：LionfishSoup、TunaSandwich、
+TunaSharkSushi，以及 93/95 级的 GlowingSquid / GiantEel 库存爆发。
+详见 `cooking_plan.md`。
+
+### 15.3 用法
+
+```bash
+python3 -I cooking_plan.py --bin save_decoded.bin
+python3 -I cooking_plan.py --target 99 --min-rate 15000
+python3 -I cooking_plan.py --no-shop
+python3 -I cooking_plan.py --all
+```
+
+脚本会自动读取 Cooking 工具带、Cookstation、宠物、占星和银行库存，
+并推荐背包里可用的 CookingGloves / CookingPotion。
+
+---
+
+## 十六、Farming 花种子获取（2026-12-09 补充）
+
+数据来源：`MelvorBase.json` 的 `FarmingRecipe`（`Flowers` 分类）、`Item` 可开启物、`WoodcuttingRecipe`、`ThievingRecipe`、`Enemy` 掉落表。
+
+### 16.1 六种花与等级/被动
+
+| 花 | Farming 等级 | 被动 |
+|---|---:|---|
+| Sunflower | 30 | +20 疾病防护 |
+| Marigold | 45 | **+10% XP** |
+| Nasturtium | 55 | +15% 产物数量 |
+| Rosemary | 65 | +20 害虫防护 |
+| WhiteLily | 75 | 堆肥保存 +20% |
+| Chamomile | 85 | 自动化成本 -10% |
+
+当前存档 Farming 63：可种 Sunflower / Marigold / Nasturtium；Rosemary 还差 2 级。
+
+### 16.2 最快/最实用的种子来源
+
+**结论：砍 YewTree 拿 EagleNest。** EagleNest 能出全部 6 种花种子。
+
+| 来源 | 掉巢/开巢 | 花种子期望 |
+|---|---|---:|
+| **YewTree → EagleNest** | 基础 0.15%/hit；Intermediate Woodcutting 四件套 +0.20%/hit → **0.35%/hit**，约 **12.6 个/小时** | 每个 EagleNest 约 **2.53%** 出花种子 → 约 **0.32 个/小时**（6 种全有；高阶三种约 0.064/小时） |
+| **MahoganyTree → BirdNest** | 基础 0.25%/hit + 四件套 0.20% = **0.45%/hit**，约 **16.2 个/小时** | 每个 BirdNest 约 **0.92%** 出低阶三种 → 约 **0.15 个/小时** |
+| **BanditWoodcutter**（Thieving 50） | rare 1%：BirdNest 27%×平均3、EagleNest 6%×平均3；1200 次/小时 → 约 9.7 BirdNest + 2.2 EagleNest/小时 | 约 **0.14 个/小时**；练 Thieving 时顺带 |
+| **MediumSurveyFindings**（Vulture 62 / BlackFangSpider 59 等） | 开 findings：花种子 3/68 ≈ **4.4%**；EagleNest 2/68 ≈ 2.9% | 练 Hunting 时顺带；效率不如 Yew |
+| **LargeSurveyFindings**（Hunting 80+） | 高阶三种 3/108 ≈ **2.8%**；EagleNest 5/108 ≈ 4.6% | 能出 Rosemary / WhiteLily / Chamomile，但当前 Hunting 64 够不到 |
+| **GiantBee / RoyalBee** | 直接掉 SunflowerSeed / MarigoldSeed | 掉率约 **0.04–0.05%/kill**，不建议专门刷 |
+
+### 16.3 注意事项
+
+- 商店 `SunflowerBundle` / `MarigoldFlowerBundle` / `RosemaryFlowerBundle` 是 **消耗 1 个对应种子 → 给 2000 朵花**（Ranching 30），**不是种子来源**。
+- 种花本身不返还种子：`FarmingRecipe.Product` 数量为 0、`Regrows = 0`，每株消耗 1 个种子。
+- EagleNest 是 Rosemary / WhiteLily / Chamomile 的稳定来源（另一个是 Hunting 80+ 的 LargeSurveyFindings）。
+- 以上掉率为基础值；Woodcutting/Thieving 装备与药水会进一步提高。
+
+### 16.4 当前示例（2026-12-09 存档）
+
+- 银行：BirdNest ×27、EagleNest ×43（先开，期望约 1.3 个花种子）。
+- 长期：YewTree（Woodcutting 60，当前 70）→ EagleNest；练 Thieving 时顺带 BanditWoodcutter。
