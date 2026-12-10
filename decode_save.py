@@ -90,7 +90,8 @@ def xp_curve(n=130):
 
 def parse_skills(b):
     try:
-        names = list(json.load(open(os.path.join(HERE, 'MelvorBase.json')))['EntityConfig'].keys())
+        names = list(json.load(open(os.path.join(HERE, 'MelvorBase.json'),
+                                    encoding='utf-8'))['EntityConfig'].keys())
         names = [x.split(':')[-1] for x in names]
     except Exception:
         names = SKILL_FALLBACK
@@ -116,7 +117,8 @@ def parse_skills(b):
 
 def load_item_names():
     try:
-        items = json.load(open(os.path.join(HERE, 'MelvorBase.json')))['Objects']['Item']
+        items = json.load(open(os.path.join(HERE, 'MelvorBase.json'),
+                               encoding='utf-8'))['Objects']['Item']
         return {('MelvorBase:' + it['Id']).encode() for it in items}
     except Exception:
         return set()

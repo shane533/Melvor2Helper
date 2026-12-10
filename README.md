@@ -35,6 +35,8 @@
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
+| `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排 |
+| `runecrafting_plan.py` / `runecrafting_plan.md` | **Runecrafting 升级路线**：`Steps × BaseInterval` 的 XP/秒、按库存贪心排路线、材料瓶颈与自给自足方案 |
 | `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h；自动排除任务区域/非固定区域怪 |
 | `mq16_17_plan.md` | **MQ16/MQ17 全流程计划**：Farming 63、Smithing/Crafting 65、材料预留、GreenDragonhide 获取修正、MQ17 战斗安全挂机（逐击判据、Rune/Dragon 档位、装备与训练路径），以及战斗掉落推荐（固定区域特殊装备） |
 | `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |
@@ -51,6 +53,8 @@ python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h
 python3 -I crafting_plan.py --target 60    # Crafting：按当前库存排 60 级
 python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 74→99
 python3 -I cooking_plan.py --bin save_decoded.bin # Cooking：按当前库存/装备排路线
+python3 -I agility_plan.py --bin save_decoded.bin # Agility：当前最优 path + 64→99 路线
+python3 -I runecrafting_plan.py --bin save_decoded.bin # Runecrafting：配方 XP/h + 库存路线
 ```
 
 ```powershell
@@ -233,6 +237,10 @@ python -I crafting_plan.py --target 60
 **Agility**：Melvor 2 的 Agility 本身**不给静态战斗属性**。它的战斗价值在奖励箱开出的
 **Accuracy / Evasion Charm**（+10% 命中/闪避），但属于**消耗品**，每被攻击消耗；
 当前银行里没有这些 charm。纯离线挂机不建议依赖。
+
+**升级路线**见 `agility_plan.md`（2026-12-09 存档：64 级 → 99 约 283 小时）；
+机制要点：经验只在走完整条 path 时给一次，失败从头再来，所以**成功率比单圈 XP 更重要**。
+当前最优是 **Evade 3 Advanced**（26.0k XP/h），70 级换 Climb 6、75 级换 Balance 2（37.0k）后一路走高。
 
 ### 5.7 Toxic 套 vs Rune 套
 
