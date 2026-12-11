@@ -30,7 +30,7 @@
 | `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
-| `beastcrafting_plan.py` / `beastcrafting_plan.md` | Beastcrafting 33→45 的 Hunting/Crafting 全链条规划 |
+| `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
@@ -49,7 +49,7 @@
 ```bash
 python3 -I extract_melvor_data.py          # 重新提取 MelvorBase.json
 python3 -I fishing_plan.py                 # 钓鱼表格 + 最优路线
-python3 -I beastcrafting_plan.py           # Beastcrafting 规划
+python3 -I beastcrafting_plan.py --bin save_decoded.bin --target 60  # Beastcrafting：当前存档 → 60
 python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
 python3 -I crafting_plan.py --target 60    # Crafting：按当前库存排 60 级
 python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 74→99
