@@ -213,6 +213,8 @@
 
 # MQ17 战斗安全挂机方案（详细）
 
+> **2026-12-10 修正**：三个 Amalgamation 是「同风格免疫」——Melee Amal 只吃 Melee、Ranged Amal 只吃 Ranged、Magic Amal 只吃 Magic。旧文下方“Ranged Amal 用 Melee / Magic Amal 用 Ranged”的建议已作废；请以文末《MQ17 Amalgamation 同风格免疫修正（2026-12-10）》为准。
+
 
 > 数据：2026-12-02 13:16 存档 + `MelvorBase.json` + `combat_calc.py`。
 >
@@ -244,7 +246,7 @@
 
 ### 两种判据
 1. **逐击判据（本文表）**：单次命中 < 自动进食阈值 → 自动进食有机会在命中后补血。适合实际挂机参考。
-2. **总爆发判据（`combat_calc.py` 的 `safe85`）**：把整段多段攻击当成一次爆发，要求 < 85% 阈值。最保守；按这个判据，Rune/Dragon 都不算安全，只有 Drowned/AutoEat3/更高 HP 才可能。
+2. **总爆发判据（`combat_calc.py` 的 `safe85`）**：把整段多段攻击当成一次爆发，要求 < 85% 阈值。**注意：这不是实际的 auto-eat 判定**——DLL 确认多段攻击逐段结算，auto-eat 在每段之间触发；该判据只作最坏理论参考，实际请用逐击判据。
 
 > 结论：本文用逐击判据给出“可挂”配置；**Talm 的 4 连击请务必手动吃或使用更高配置**，不要完全无人值守。
 
@@ -268,6 +270,8 @@
 - **HP 90 + Auto Eat 2（阈值 270）**：Rune 套只够 Melee/Ranged Amalgamation；Magic Amal. 需 Ranged 风格或额外防护；Talm 不行。
 
 ### 按敌人选风格
+
+> **以下“按敌人选风格”表作废（2026-12-10）**：Amalgamation 必须使用同风格；旧表只保留作历史对照。
 
 | 敌人 | 推荐风格 | 理由 |
 |---|---|---|
@@ -505,8 +509,107 @@
 ## 九、注意事项
 
 1. **多段攻击**：本文逐击表按单段 < 自动进食阈值；Talm 的 4 连击总爆发仍可能超阈值，**不要完全无人值守**。
-2. **`combat_calc.py` 的 `safe85` 更保守**：它把整段多段攻击当一次爆发；按该判据，Rune/Dragon 都不算安全。实际挂机请以逐击表 + 游戏内观察为准。
-3. **风格**：Magic Amalgamation 用 Ranged 是省装备的关键；不要用近战硬吃 -10% 三角惩罚。
+2. **`combat_calc.py` 的 `safe85` 不是实际 auto-eat 判定**：它把整段多段攻击当一次爆发；DLL 确认多段攻击逐段结算，auto-eat 在每段之间触发。实际挂机请以逐击表为准。
+3. **风格（2026-12-10 修正）**：三个 Amalgamation 是**同风格免疫**，必须用对应风格（Melee/Ranged/Magic）；旧文“Magic Amal 用 Ranged / Ranged Amal 用 Melee”作废，详见文末《同风格免疫修正》。
 4. **食物**：LobsterSandwich（330）/CherryPie（417 + 10% 闪避）/StrawberryCake（286 + 15 防护）；自动进食开着。
 5. **Dragon/AutoEat3 都是长期目标**；不要为了 MQ17 的 10+1 次击杀去硬刷 Dragon。先 Rune + 手动吃完成，再慢慢升级。
 6. **数据版本**：`MelvorBase.json` 是 2026-11-26 快照；如果游戏更新，先用 `extract_melvor_data.py` 重新提取。
+
+---
+
+## 十、MQ17 Amalgamation 同风格免疫修正（2026-12-10）
+
+> 数据：2026-12-10 存档 + `MelvorBase.json` + `combat_calc.py`。**本段不讨论 Talm。**
+
+### 10.1 当前状态
+
+- 等级：Atk 60 / Str 63 / Def 60 / **HP 64** / Rng 60 / Mag 48。
+- 最大生命：**640**；Auto Eat 2 = **30%** → 阈值 **192**。
+- Auto Eat 3 未买：35%（不是 40%；40% 还要 ValeMajor4）；需要 **HP 80 + Blackstone Gauntlet ×10 + 10,000,000 GP**。
+- 当前主装备：RuneHelmetU / RuneSword / AdamantPlatebodyU / MantisDefender / AdamantPlatelegs / RuneBootsU。
+
+### 10.2 免疫规则（必须同风格）
+
+| 敌人 | 被动 | 免疫 | 只能使用 |
+|---|---|---|---|
+| Melee Amalgamation | `MeleeVulnerable` | Ranged / Magic | **Melee** |
+| Ranged Amalgamation | `RangedVulnerable` | Melee / Magic | **Ranged** |
+| Magic Amalgamation | `MagicVulnerable` | Melee / Ranged | **Magic** |
+
+> 旧文“Ranged Amal 用 Melee、Magic Amal 用 Ranged”作废；用错风格伤害为 0。
+
+### 10.3 敌人最大命中 / 爆发（未减伤）
+
+| 敌人 | 最大命中 | 最危险攻击 | 单段 | 理论总和（非 auto-eat 判定） |
+|---|---:|---|---:|---:|
+| Melee Amal | 309 | PhantasmStrike 2×1.0 | 309 | 618 |
+| Ranged Amal | 304 | JavelinTosses 3×0.7 / GullWing 2×0.85 | 258 | 638 |
+| Magic Amal | 295 | Soulblast 1×1.0 + 8% 当前 HP；ToxicPowder 3×0.6 | 295 + 8%HP | 531 |
+
+### 10.4 当前可用装备与受击（HP 64）
+
+| 敌人 | 必须风格 | 推荐装备 | 防护 | 单段受击 | 理论总和 | 我对敌命中 / DPS | 10 杀 |
+|---|---|---|---:|---:|---:|---|---:|
+| Melee Amal | **Melee（Slash）** | RuneHelmetU + RuneScimitar + AdamantPlatebodyU + **RuneShield** + AdamantPlatelegs + RuneBootsU + RuneGloves + SilverRubyAmulet/Ring | 1,013 | **202** | **404** | 28% / 5.7 | ~34 分 |
+| Ranged Amal | **Ranged（Long-Range）** | HardElkCowl + ChainmailBodyU + ElkLeatherChaps + HarpyBoots + ElkLeatherVambraces + ToxicStrikesBow + AdamantArrows | 766 | **185** | **457** | 80% / 12.4 | ~14 分 |
+| Ranged Amal | Ranged（Long-Range） | 同上但 **RuneJavelin + ChainmailShield** | 859 | 147（Javelin）/ 179（GullWing） | 442 | 71% / 11.1 | ~16 分 |
+| Magic Amal | **Magic（Offensive）** | DustWizardHat/Robes/Boots（Magic 50）+ AirWizardBottomsU + AmuletOfMagic + BasicWizardMitts | 730 | 214 + 8%HP（HP64 时 265） | 385 | 40% / 5.5 | ~33 分 |
+| Magic Amal | Magic | MudWizardHat（Magic 60）+ 同上 | 753 | 212 + 8%HP（HP64 时 263） | 382 | 40% / 5.5 | ~33 分 |
+
+- 当前 HP 64 / AutoEat2 阈值 192：**Melee 单段 202 已超阈值**；Ranged 185 勉强低于阈值；Magic 单段 263–265 远超。
+- 敌人命中率：Melee ≈30%、Ranged ≈77%、Magic ≈60–61%；Ranged/Magic 的爆发更容易打中。
+
+### 10.5 需要多少 HP
+
+| 敌人 | AutoEat2（30%，15% 余量）单段安全 | AutoEat3（35%）单段安全 | 备注 |
+|---|---|---|---:|
+| Melee Amal（单段 202） | **HP ≥ 80** | HP ≥ 68（但 AE3 本身要 HP80） | 总和 404 只是理论值；auto-eat 逐段触发，见 10.9 |
+| Ranged Amal（单段 185/147） | **HP ≥ 73**（javelin+盾 HP71） | HP ≥ 63 | 总和 442–457 只是理论值；见 10.9 |
+| Magic Amal（单段 291 @HP99） | 不可行（8%HP 惩罚；无余量也要 HP98+） | **HP99（15% 余量）** | 总和 382 只是理论值；见 10.9 |
+
+> 结论：**实际 AFK 判据是单段**（auto-eat 会在每段命中之间触发）。Melee HP80、Ranged HP73、Magic HP99 + AutoEat3 即可；旧“整段爆发”列不应作为否决条件。
+
+### 10.6 推荐升级顺序
+
+1. **HP 64 → 80**：买 AutoEat3 的硬门槛，同时让 Melee 单段进入安全区。之后继续 **HP 96–99**（Magic 单段/爆发需要）。
+2. **Defence 60 → 70+**：提高闪避，降低敌人命中率和食物消耗。
+3. **Melee**：
+   - 当前 RuneHelmetU/RuneBootsU/Adamant 身腿 + RuneShield 已可用；单段 202，HP80 + AutoEat2 可逐击挂。
+   - 想更稳：补 **RunePlatelegs（Smithing 67）/ RunePlatebody（Smithing 70）**，防护 1,083；不需要为了“总和”去硬刷 Dragon。
+4. **Ranged**：
+   - 换 **HardElkLeatherCowl + ChainmailBodyU + ElkLeatherChaps + HarpyBoots + ElkLeatherVambraces**；武器可用 ToxicStrikesBow+AdamantArrows，或 **RuneJavelin + ChainmailShield**（防护更高）。
+   - HP73+ 可逐击挂；Javelin 3 段会在每段之间触发 auto-eat，不需要按 442–457 的总和来配装。
+5. **Magic**：
+   - Magic 50 解锁 **DustWizard 套**；Magic 60 换 **MudWizardHat**。
+   - 武器：AirStaff（+15% 魔法伤害，但占副手）或 ToxicPowderWand（可配 ChainmailShield 加防护，但会降命中）。
+   - **HP99 + AutoEat3** 可逐击挂（Soulblast 291、ToxicPowder 单段 177）；总和 382 不是实际判定。
+6. **AutoEat3**：HP80 + Blackstone Gauntlet ×10 + 10M GP；这是 Magic 逐击安全的关键升级。
+
+### 10.7 食物与消耗
+
+- 粗略敌方 DPS：Melee ≈9.4、Ranged ≈27.9、Magic ≈21.7。
+- Ranged 命中率高但击杀快（10 杀约 14 分）；Magic 慢（约 33 分），食物消耗更大。
+- 推荐 LobsterSandwich（330）/ CherryPie（417 + 10% 闪避）/ StrawberryCake（286 + 15 防护）；自动进食保持开启。
+
+### 10.8 结论（不含 Talm）
+
+- **实际 AFK 判据是单段，不是整段总和**：auto-eat 会在每段命中之间触发（见 10.9）。
+- **逐击安全**：
+  - Melee：HP80+，Rune/Adamant + RuneShield；单段 202 < AutoEat2 阈值 240。
+  - Ranged：HP73+，HardElk/Chainmail/Elk + bow 或 javelin+盾；单段 185/147。
+  - Magic：HP99 + AutoEat3（35%）单段 291 < 阈值 346.5；需要 Magic 50/60 的 Dust/Mud 套。
+- **多段总和 404 / 442–457 / 382 不是实际风险**：它只是“所有段同时命中”的理论值；游戏是逐段结算的。
+- **仍需注意**：单段不能从阈值上方直接打到 0（上面的 HP 门槛已覆盖）；食物要够；`AutoEatLimit` 基础是 100% MaxHP，如果被降低/食物耗尽，才需要额外留余量。
+- **最优先升级**：HP 64→80（AutoEat3 门槛 + Melee 逐击安全），然后 HP→99（Magic 逐击）；Defence→70+；Magic→50/60。AutoEat3 本身要 HP80 + Blackstone Gauntlet ×10 + 10M GP。
+
+### 10.9 Auto Eat 与多段攻击（DLL 确认）
+
+反编译 `CharacterComponent/AttackAction` + `FoodComponent`：
+
+1. **多段攻击不是一次性结算**：`AttackAction.PerformAttack` 每段 hit 单独调用 `ICharacterHealth.Damage`；之后才用 `HitTimer.StartWithInterval(Hit.Interval)` 进入下一段。Amalgamation 的段间隔是 **250–600ms**。
+2. **每次 HP 下降都会触发 auto-eat**：`FoodComponent.HealthSelfCurrentChangedHandler` 在 `NewValue < OldValue && NewValue != 0` 时立即调用 `AutoEat()`；`AutoEat` 同步吃多份食物，恢复到 `AutoEatLimit × MaxHP`（基础 limit = 100%，即满血）。
+3. 因此，**连击的每一段之间 auto-eat 都会生效**，不是“都吃完才结算”。安全判据应看**单段最大伤害**。
+4. 唯一例外/注意：
+   - 单段如果从阈值上方直接打到 0，auto-eat 来不及救（所以单段 < 阈值是必要条件）。
+   - 食物耗尽或 `AutoEatLimit` 被降低时，连续多段才会更危险。
+   - DoT（毒/流血）的每跳也是 HP 变化，同样会触发 auto-eat。

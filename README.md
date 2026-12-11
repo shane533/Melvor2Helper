@@ -37,6 +37,7 @@
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
 | `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排 |
 | `runecrafting_plan.py` / `runecrafting_plan.md` | **Runecrafting 升级路线**：`Steps × BaseInterval` 的 XP/秒、按库存贪心排路线、材料瓶颈与自给自足方案 |
+| `smithing_plan.py` / `smithing_plan.md` | **Smithing 升级路线**：Steps/熔炼、Skip/Preservation/Doubling、按库存/矿石自动排 |
 | `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h；自动排除任务区域/非固定区域怪 |
 | `mq16_17_plan.md` | **MQ16/MQ17 全流程计划**：Farming 63、Smithing/Crafting 65、材料预留、GreenDragonhide 获取修正、MQ17 战斗安全挂机（逐击判据、Rune/Dragon 档位、装备与训练路径），以及战斗掉落推荐（固定区域特殊装备） |
 | `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |
@@ -55,6 +56,7 @@ python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 
 python3 -I cooking_plan.py --bin save_decoded.bin # Cooking：按当前库存/装备排路线
 python3 -I agility_plan.py --bin save_decoded.bin # Agility：当前最优 path + 64→99 路线
 python3 -I runecrafting_plan.py --bin save_decoded.bin # Runecrafting：配方 XP/h + 库存路线
+python3 -I smithing_plan.py --bin save_decoded.bin # Smithing：按当前库存/矿石排路线
 ```
 
 ```powershell
@@ -317,20 +319,7 @@ python -I crafting_plan.py --target 60
 - 魔法：AirFuryStaff（RC 62）→ HypnosisStaff / PhantomStaff（75）
 - 护甲：Blue/Red Dragonhide（65/75）提供远程/魔法防御
 
-### 5.9 Ice Yeti（任务怪，只需击杀一次）
-
-- HP 420；Ranged 94 / RangedStrength 129；Power 1732 / Protection 741
-- 基础最大伤害 **339**；被动 OverwhelmingStrength：**每段最低 = 30% 最大伤害**
-- 特殊技 IceChunkBarrage（35%）：**4 段 × 0.75 = 3.0 倍爆发**，最坏 ≈1,017
-- 当前 620 HP / 853 保护：减伤后最坏爆发 **≈631**，第 3 段就会死亡
-- 最快变安全：
-  - **换盾**（AdamantShield +115 / RuneShield +138 / KrakelingShield +216）→ 保护 991+，3 段后触发自动进食
-  - 或 **HP 练到 70**（700 HP）→ 当前保护下 3 段后剩 70 ≤ 210，触发自动进食
-  - Ward（Prayer 28，+30 保护）、Rune 头/靴各 +10
-- 但 Ice Yeti 对你是 **~31% 命中率、~10k XP/h**，远低于 Drake 的 24.8k；
-  **只当任务怪处理，不要为它专门练 HP/换盾**。
-
-### 5.10 战斗计算器
+### 5.9 战斗计算器
 
 `combat_calc.py` 已内置：
 - 当前六项等级、三套装备、Auto Eat 2（30%）、Astrology 活跃节点加成
@@ -773,3 +762,105 @@ python3 -I cooking_plan.py --all
 
 - 银行：BirdNest ×27、EagleNest ×43（先开，期望约 1.3 个花种子）。
 - 长期：YewTree（Woodcutting 60，当前 70）→ EagleNest；练 Thieving 时顺带 BanditWoodcutter。
+
+---
+
+## 十七、Smithing 专项（2026-12-10 补充）
+
+配套脚本 `smithing_plan.py`，说明 `smithing_plan.md`。
+
+### 17.1 机制（反编译 Artisan/CraftingAction 确认）
+
+- 一次制作耗时 = `BaseInterval × Steps`；完成后给 `BaseExperience`，材料只扣一次。
+- `SkipStepChance`：期望步数 × (1 - Skip)。
+- `PreservationChance`：期望材料消耗 × (1 - Pres)。
+- `DoublingChance`：期望产物 × (1 + Doubling)，只影响产出，不影响 XP。
+- `PercentXPGained`：每件 XP × (1 + XP%)。
+- 当前存档的 Smithing 装备/占星总计：**Skip +22%、Preservation +6%、Doubling +19%、XP +56%**。
+
+### 17.2 当前示例（2026-12-10 存档：Smithing 65）
+
+默认 `python3 -I smithing_plan.py`（`--min-rate 40000`）：
+
+| 等级段 | 做法 | 次数 | XP | XP/h | 耗时 |
+|---|---|---:|---:|---:|---:|
+| 65 | **StonersPickaxe** | 4 | 16,124 | 561,654 | 1.7 分 |
+| 65–67 | Rune2HThrowHammer | 190 | 97,313 | 87,381 | 1.1h |
+| 67 | Rune2HSword | 11 | 5,346 | 86,425 | 3.7 分 |
+| 67–68 | IronsteelPlatebody | 48 | 15,800 | 84,400 | 11.2 分 |
+| 68 | IronsteelPlatelegs / RuneDagger / MithrilPlatebody / AdamantDagger | 70 | 12,629 | 45–73k | 14.5 分 |
+
+**合计约 147k XP / 1.6h，65 → 68 级。**
+
+主要消耗：Coal 3,451、RuniteOre 538、Stone 376、MithrilBar 314、IronsteelBar 229、AdamantiteBar 163、RuniteBar 74。
+
+### 17.3 可持续路线（65 → 99）
+
+| 等级段 | 最快 XP/h（煤够） | 条件 |
+|---|---|---|
+| 65–70 | Rune2HThrowHammer / Rune2HSword（85–100k） | RuniteOre + 6 Coal/bar |
+| 70–75 | **DawnsteelBar**（118k） | 1 DawnsteelOre + 8 Coal |
+| 75–85 | **MeteoriteRod**（~164k） | Mining 75 + MeteoriteSightingsLog；1 MeteoriteOre + 10 Coal |
+| 85–92 | **DragoniteBar**（181k） | Mining 85；1 DragoniteOre + 12 Coal |
+| 92–99 | **DragonruneBar**（392k） | Mining 85；3 DragoniteOre + 1 RuniteOre + 12 Coal |
+
+煤少时改用 gear（DawnsteelDagger / MeteoriteMorningStar / DragonDagger /
+DragonruneRepairKit），每煤 XP 更高但 XP/h 更低。详见 `smithing_plan.md`。
+
+### 17.4 用法
+
+```bash
+python3 -I smithing_plan.py --bin save_decoded.bin
+python3 -I smithing_plan.py --target 70
+python3 -I smithing_plan.py --min-rate 0
+python3 -I smithing_plan.py --no-smelt
+python3 -I smithing_plan.py --all
+```
+
+脚本会自动读取 Smithing 工具带、Anvil/FirePit、宠物/占星节点和银行库存，
+并判断 IridanMajor2 等特殊解锁条件。
+
+---
+
+## 十八、DenseCoal 解锁（2026-12-10 补充）
+
+**DenseCoal 是 Mining 80 的矿点/配方 ID，不是独立素材。** 它每次破碎产出 **Coal ×3**；物品列表里没有 `DenseCoal` 这个物品。
+
+### 18.1 解锁条件
+
+| 条件 | 要求 |
+|---|---|
+| Mining | **80 级** |
+| Agility | **80 级**（解锁 DenseCaveTrail 课程） |
+| MapToDenseCave | 从 **BlackstoneGolem** 稀有掉落 |
+| DenseCaveTrail | 完成 **50 次**（`AgilityCourseCompleted` 统计） |
+
+全部满足后，Dense Coal 矿点出现在 Mining 中。
+
+### 18.2 MapToDenseCave
+
+- 来源：**BlackstoneGolem**（Blackstone Basin；Blackstone Gauntlet 里也有一只）。
+- Blackstone Basin 进入条件：**Slayer 50 + Copper Slayer Permit**。
+- 基础掉率：掉落表权重 **2 / 总权重 6002 ≈ 0.0333%/kill**，期望约 **3,000 只**。
+- 已买 **RareFind** 会略高，但仍是主要 RNG 门槛。
+- Blackstone Basin 有 **50% 燃烧** 区域效果；`BlackstoneBasinRemoval` 可移除，按需购买。
+
+### 18.3 当前进度（2026-12-10 存档）
+
+| 项目 | 当前 |
+|---|---|
+| Mining | 75（差 5 级） |
+| Agility | 67（差 13 级） |
+| Slayer | 54 ✅ |
+| Copper Slayer Permit | 已买 ✅ |
+| RareFind | 已买 ✅ |
+| MapToDenseCave | 0 ❌ |
+| DenseCaveTrail 完成次数 | 0 ❌ |
+
+### 18.4 推荐顺序
+
+1. 一边练 **Agility 67→80**、**Mining 75→80**，一边刷 BlackstoneGolem 拿地图。
+2. 地图到手 + Agility 80 后，在 **Unique Trails** 解锁 **Dense Cave Trail**，跑 **50 次**。
+3. Mining 到 80 后即可挖 **Dense Coal**，产出 **Coal ×3/次**。
+
+> Mining 75→80 的路线见 `mining_plan.py --target 80` / `mining_plan.md`。
