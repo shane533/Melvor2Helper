@@ -1,4 +1,4 @@
-# Melvor Idle 2 离线数据 & 规划（钓鱼 / Beastcrafting / 战斗 / Crafting）
+# Melvor2Helper · Melvor Idle 2 离线数据 & 规划（钓鱼 / Beastcrafting / 战斗 / Crafting）
 
 ## 一、游戏与文件位置
 
@@ -30,6 +30,9 @@
 | `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + Shop 升级 |
+| `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
+| `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
@@ -49,6 +52,8 @@
 ```bash
 python3 -I extract_melvor_data.py          # 重新提取 MelvorBase.json
 python3 -I fishing_plan.py                 # 钓鱼表格 + 最优路线
+python3 -I melvor2helper.py               # 生成 Melvor2Helper 交互页面
+python3 -I melvor2helper_server.py --open # 启动本地服务器并打开 Melvor2Helper
 python3 -I beastcrafting_plan.py --bin save_decoded.bin --target 60  # Beastcrafting：当前存档 → 60
 python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
 python3 -I crafting_plan.py --target 60    # Crafting：按当前库存排 60 级

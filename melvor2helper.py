@@ -1,0 +1,1440 @@
+#!/usr/bin/env python3
+"""生成 Melvor2Helper 交互式单文件 HTML（技能/背包 + Shop 升级）。
+
+用法：
+  python3 -I melvor2helper.py
+  python3 -I melvor2helper.py --bin save_decoded.bin --out melvor2helper.html
+
+只统计一次性永久升级；排除可重复购买的 resource/item 与装备/外观/任务奖励类商店。
+"""
+import argparse
+import collections
+import json
+import math
+import os
+import re
+import struct
+import sys
+
+VERSION = "1.3.0"
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "MelvorBase.json")
+
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import decode_save
+
+
+FUNC_CATS = {
+    "BankCapacity",
+    "AstrologyGeneralUpgrades", "BeastcraftingGeneralUpgrades", "CraftingGeneralUpgrades",
+    "FletchingGeneralUpgrades", "RunecraftingGeneralUpgrades", "RanchingGeneralUpgrades",
+    "CookingTools", "FarmingGrainMill", "FarmingTools", "FiremakingGeneralUpgrades",
+    "FiremakingTools", "FishingTools", "GeneralCombatUpgrades", "HerbloreResearch",
+    "HerbloreTools", "HuntingTools", "MiningTools", "SlayerAreaRemoval",
+    "SlayerGeneralUpgrades", "SlayerPermits", "SmithingTools", "ThievingDistractions",
+    "ThievingGeneralUpgrades", "WoodcuttingTools",
+}
+
+GROUP_ORDER = [
+    ("银行", {"BankCapacity"}),
+    ("工具", {"WoodcuttingTools", "MiningTools", "FishingTools", "SmithingTools",
+             "CookingTools", "FiremakingTools", "FarmingTools", "HuntingTools", "HerbloreTools"}),
+    ("站点/通用", {"AstrologyGeneralUpgrades", "BeastcraftingGeneralUpgrades",
+                  "CraftingGeneralUpgrades", "FletchingGeneralUpgrades",
+                  "RunecraftingGeneralUpgrades", "RanchingGeneralUpgrades"}),
+    ("农场", {"FarmingGrainMill"}),
+    ("Slayer", {"SlayerAreaRemoval", "SlayerPermits", "SlayerGeneralUpgrades"}),
+    ("偷窃", {"ThievingDistractions", "ThievingGeneralUpgrades"}),
+    ("其他", {"GeneralCombatUpgrades", "HerbloreResearch", "FiremakingGeneralUpgrades"}),
+]
+
+SKILL_LABEL = {
+    "BankCapacity": "Bank",
+    "WoodcuttingTools": "Woodcutting",
+    "MiningTools": "Mining",
+    "FishingTools": "Fishing",
+    "SmithingTools": "Smithing",
+    "CookingTools": "Cooking",
+    "FiremakingTools": "Firemaking",
+    "FarmingTools": "Farming",
+    "HuntingTools": "Hunting",
+    "HerbloreTools": "Herblore",
+    "AstrologyGeneralUpgrades": "Astrology",
+    "BeastcraftingGeneralUpgrades": "Beastcrafting",
+    "CraftingGeneralUpgrades": "Crafting",
+    "FletchingGeneralUpgrades": "Fletching",
+    "RunecraftingGeneralUpgrades": "Runecrafting",
+    "RanchingGeneralUpgrades": "Ranching",
+    "FarmingGrainMill": "Farming",
+    "SlayerAreaRemoval": "Slayer",
+    "SlayerPermits": "Slayer",
+    "SlayerGeneralUpgrades": "Slayer",
+    "ThievingDistractions": "Thieving",
+    "ThievingGeneralUpgrades": "Thieving",
+    "GeneralCombatUpgrades": "Combat",
+    "HerbloreResearch": "Herblore",
+    "FiremakingGeneralUpgrades": "Firemaking",
+}
+
+GROUP_OF = {cat: name for name, cats in GROUP_ORDER for cat in cats}
+GROUP_RANK = {name: i for i, (name, _cats) in enumerate(GROUP_ORDER)}
+GROUP_ORDER_FALLBACK = len(GROUP_RANK)
+
+# 基础工具（Axe / Pickaxe / FishingRod）在存档里不一定单独记录 ShopPurchase；
+# 当前游戏实际购买的是同阶部件（Head / Reel）。这里用部件推导基础工具已购买。
+TOOL_TIERS = ["Copper", "Iron", "Steel", "Mithril", "Adamant", "Rune", "Dawnsteel", "Dragon"]
+TOOL_BASE_TO_COMP = {}
+for tier in TOOL_TIERS:
+    TOOL_BASE_TO_COMP[tier + "Axe"] = tier + "AxeHead"
+    TOOL_BASE_TO_COMP[tier + "Pickaxe"] = tier + "PickaxeHead"
+    TOOL_BASE_TO_COMP[tier + "FishingRod"] = tier + "Reel"
+
+
+def short(x):
+    return x.split(":", 1)[-1] if isinstance(x, str) else x
+
+
+def clean_desc(s):
+    if not s:
+        return ""
+    s = str(s).replace("\\n", " ").replace("\n", " ")
+    s = re.sub(r"\[br\]", " ", s, flags=re.I)
+    s = re.sub(r"\[/?[^\]]+\]", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def item_name(items, iid):
+    it = items.get(iid) or {}
+    dn = it.get("DisplayName")
+    if isinstance(dn, dict):
+        return dn.get("Singular") or dn.get("Plural") or short(iid)
+    if isinstance(dn, str) and dn:
+        return dn
+    return short(iid)
+
+
+def xp_curve(n=100):
+    base = 2 ** (1 / 7)
+    out, s = [0], 0.0
+    for i in range(1, n):
+        s += math.floor(i + 300 * base ** i)
+        out.append(math.floor(0.25 * s))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description="生成 Shop 升级交互原型 HTML")
+    ap.add_argument("--bin", default=os.path.join(HERE, "save_decoded.bin"))
+    ap.add_argument("--out", default=os.path.join(HERE, "melvor2helper.html"))
+    args = ap.parse_args()
+
+    raw = json.load(open(DATA, encoding="utf-8"))
+    objs = raw["Objects"]
+    shop = {o["Id"]: o for o in objs["ShopPurchase"]}
+    items = {o["Id"]: o for o in objs["Item"]}
+
+    b = open(args.bin, "rb").read()
+    skills = decode_save.parse_skills(b)
+    bank = decode_save.parse_bank(b)
+    header = decode_save.parse_header(b)
+
+    # 已购买的 ShopPurchase：从 Shop 状态区取 length-prefixed 字符串
+    s = b.find(b"MelvorBase:Shop")
+    e = b.find(b"Statistics", s) if s >= 0 else -1
+    reg = b[s:e] if s >= 0 and e >= 0 else b""
+    purchased_ids = set()
+    i = 0
+    while i < len(reg):
+        n = reg[i]
+        if 1 <= n < 80 and i + 1 + n <= len(reg):
+            try:
+                t = reg[i + 1:i + 1 + n].decode("ascii")
+                if t.startswith("MelvorBase:"):
+                    purchased_ids.add(t.split(":")[-1])
+                    i += 1 + n
+                    continue
+            except Exception:
+                pass
+        i += 1
+
+    def is_alpha(o):
+        return any(short(q.get("Type")) == "DemoLocked"
+                   for q in (o.get("DisplayRequirements") or []))
+
+    def req_text(q):
+        typ = short(q.get("Type"))
+        d = q.get("Data") or {}
+        if typ == "Level":
+            ent = short((d.get("Component") or {}).get("Entity"))
+            return "Lv %s %s" % (d.get("Level", 1), ent)
+        if typ == "ShopPurchase":
+            rid = short(d.get("ShopPurchase"))
+            ro = shop.get(rid) or {}
+            return "先购买 %s" % (ro.get("DisplayName") or rid)
+        if typ == "DungeonStatistic":
+            return "完成 %s 副本 ×%s" % (short(d.get("Dungeon")), d.get("Value"))
+        if typ == "SlayerMasterStatistic":
+            return "%s 任务 ×%s" % (short(d.get("Master")), d.get("Value"))
+        if typ == "QuestComplete":
+            return "完成任务 %s" % short(d.get("Quest"))
+        return typ
+
+    rows = []
+    for o in shop.values():
+        cat = short(o.get("Subcategory"))
+        if cat not in FUNC_CATS or is_alpha(o):
+            continue
+        rid = o["Id"]
+        reqs = []
+        prereq_ids = []
+        level = 0
+        for q in o.get("Requirements") or []:
+            reqs.append(req_text(q))
+            typ = short(q.get("Type"))
+            if typ == "Level":
+                level = max(level, int((q.get("Data") or {}).get("Level", 1)))
+            elif typ == "ShopPurchase":
+                prereq_ids.append(short((q.get("Data") or {}).get("ShopPurchase")))
+
+        costs_items = []
+        for c in (o.get("Costs") or {}).get("Items", []):
+            costs_items.append([item_name(items, short(c["Item"])), int(c["Quantity"])])
+        costs_cur = []
+        for c in (o.get("Costs") or {}).get("Currencies", []):
+            cur = short(c["Currency"])
+            label = "GP" if cur == "GoldPieces" else ("Slayer Coins" if cur == "SlayerCoins" else cur)
+            costs_cur.append([label, int(c["Quantity"])])
+
+        name = o.get("DisplayName") or rid
+        desc = clean_desc(o.get("Description") or "")
+        group = GROUP_OF.get(cat, "其他")
+        rows.append({
+            "id": rid,
+            "name": name,
+            "desc": desc,
+            "category": cat,
+            "cat": SKILL_LABEL.get(cat, cat),
+            "group": group,
+            "groupRank": GROUP_RANK.get(group, GROUP_ORDER_FALLBACK),
+            "level": level,
+            "reqs": reqs,
+            "reqText": "；".join(reqs) if reqs else "无",
+            "prereqIds": prereq_ids,
+            "costsItems": costs_items,
+            "costsCur": costs_cur,
+            "purchased": (rid in purchased_ids) or (TOOL_BASE_TO_COMP.get(rid) in purchased_ids),
+        })
+
+    rows.sort(key=lambda r: (r["groupRank"], r["level"], r["name"].lower()))
+
+    # 只嵌入材料成本会用到的银行库存（成本里存的是显示名，银行键是物品 ID）
+    need_items = {name for r in rows for name, _q in r["costsItems"]}
+    bank_by_name = {}
+    for iid, it in items.items():
+        nm = item_name(items, iid)
+        bank_by_name[nm] = max(bank_by_name.get(nm, 0), int(bank.get(iid, 0)))
+    bank_small = {k: bank_by_name.get(k, 0) for k in need_items}
+
+
+    # ---- 材料 → 获取技能/等级 ----
+    def req_skill_level(reqs):
+        best = None
+        for q in reqs or []:
+            if short(q.get("Type")) == "Level":
+                lv = int((q.get("Data") or {}).get("Level", 1))
+                if best is None or lv < best:
+                    best = lv
+        return best
+
+    src = {}
+
+    def add_src(iid, skill, level, kind, source):
+        if not iid:
+            return
+        src.setdefault(iid, []).append({"skill": skill, "level": level, "kind": kind, "source": source})
+
+    for r in objs["ArtisanRecipe"]:
+        lv = req_skill_level(r.get("Requirements"))
+        skill = "—"
+        for q in r.get("Requirements") or []:
+            if short(q.get("Type")) == "Level":
+                skill = short(((q.get("Data") or {}).get("Component") or {}).get("Entity"))
+                break
+        for p in r.get("Products") or []:
+            add_src(short(p["Item"]), skill, lv, "recipe", r["Id"])
+
+    for r in objs.get("WoodcuttingRecipe", []):
+        lv = req_skill_level(r.get("Requirements")) or r.get("Level")
+        p = r.get("Product")
+        if p:
+            add_src(short(p["Item"]), "Woodcutting", lv, "gather", r["Id"])
+
+    for r in objs.get("MiningRecipe", []):
+        lv = req_skill_level(r.get("Requirements")) or r.get("Level")
+        p = r.get("Product")
+        if p:
+            add_src(short(p["Item"]), "Mining", lv, "gather", r["Id"])
+
+    for r in objs.get("FishingRecipe", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for p in r.get("RandomProducts") or []:
+            add_src(short(p["Item"]), "Fishing", lv, "gather", r["Id"])
+
+    for r in objs.get("FarmingRecipe", []):
+        lv = req_skill_level(r.get("Requirements"))
+        p = r.get("Product")
+        if p:
+            add_src(short(p["Item"]), "Farming", lv, "grow", r["Id"])
+
+    for r in objs.get("HerbloreRecipe", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for p in r.get("Products") or []:
+            add_src(short(p["Item"]), "Herblore", lv, "brew", r["Id"])
+
+    for r in objs.get("CookingRecipe", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for p in r.get("Products") or []:
+            add_src(short(p["Item"]), "Cooking", lv, "cook", r["Id"])
+
+    for r in objs.get("FiremakingRecipe", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for p in r.get("Products") or []:
+            add_src(short(p["Item"]), "Firemaking", lv, "burn", r["Id"])
+
+    for r in objs.get("ThievingRecipe", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for tbl in ("CommonDropTable", "RareDropTable", "CompletionDropTable"):
+            for p in r.get(tbl) or []:
+                add_src(short(p["Item"]), "Thieving", lv, "steal", r["Id"])
+
+    for r in objs.get("HuntingAnimal", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for p in r.get("Products") or []:
+            add_src(short(p["Item"]), "Hunting", lv, "hunt", r["Id"])
+
+    for r in objs.get("RanchingAnimal", []):
+        lv = req_skill_level(r.get("Requirements"))
+        for p in r.get("Products") or []:
+            add_src(short(p["Item"]), "Ranching", lv, "ranch", r["Id"])
+
+    for r in objs.get("ShopPurchase", []):
+        for p in ((r.get("Provides") or {}).get("Items") or []):
+            add_src(short(p["Item"]), "—", None, "shop", r["Id"])
+
+    for r in objs.get("Enemy", []):
+        dr = r.get("Drops") or {}
+        ids = [p["Item"] for p in dr.get("FixedItems") or []]
+        for t in dr.get("ItemTables") or []:
+            ids += [p["Item"] for p in t.get("Table") or []]
+        for iid in ids:
+            add_src(short(iid), "—", None, "monster", r["Id"])
+
+    by_name = {}
+    for iid, arr in src.items():
+        nm = item_name(items, iid)
+        by_name.setdefault(nm, []).extend(arr)
+
+    PROD_KINDS = {"recipe", "gather", "grow", "brew", "cook", "burn", "hunt", "ranch"}
+    CRAFT_GATHER = {"recipe", "gather", "grow", "brew", "cook", "burn"}
+    PREF_SKILL = {
+        "MoltenGlass": "Smithing", "EmptyLantern": "Crafting", "Diamond": "Crafting",
+        "Duskleaf": "Woodcutting", "SmallRedDragonscale": "Ranching",
+        "SpectreEctoplasm": "Hunting", "CombinationPizza": "Cooking",
+        "RanchingPotionP2A": "Herblore", "SuperSlowPotionP2A": "Herblore",
+        "HeadlessArrows": "Fletching", "DragonSpear": "Fletching",
+    }
+
+    def min_level(xs):
+        vals = [x["level"] for x in xs if x["level"] is not None]
+        return min(vals) if vals else None
+
+    def pick_primary(name, arr):
+        pref = None
+        if name.endswith("Log"):
+            pref = "Woodcutting"
+        elif name.endswith("Bar"):
+            pref = "Smithing"
+        elif name.endswith("Leather") or name.endswith("String"):
+            pref = "Crafting"
+        elif "Potion" in name:
+            pref = "Herblore"
+        elif name in ("Soot", "Charcoal", "Cinder"):
+            pref = "Firemaking"
+        else:
+            pref = PREF_SKILL.get(name)
+        if pref:
+            cand = [x for x in arr if x["skill"] == pref and x["level"] is not None]
+            if cand:
+                mn = min_level(cand)
+                return [x for x in cand if x["level"] == mn]
+        cg = [x for x in arr if x["kind"] in CRAFT_GATHER and x["level"] is not None]
+        if cg:
+            mn = min_level(cg)
+            return [x for x in cg if x["level"] == mn]
+        sk = [x for x in arr if x["kind"] in (PROD_KINDS | {"steal"}) and x["level"] is not None]
+        if sk:
+            mn = min_level(sk)
+            return [x for x in sk if x["level"] == mn]
+        return []
+
+    mat_meta = {}
+    for name in need_items:
+        arr = by_name.get(name, [])
+        prim = pick_primary(name, arr)
+        prim_pair = None
+        if prim:
+            prim_pair = (prim[0]["skill"], prim[0]["level"])
+        # 每个技能只保留最低等级作为备选
+        best_by_skill = {}
+        for x in arr:
+            if x["skill"] == "—" or x["level"] is None:
+                continue
+            k = x["skill"]
+            if k == (prim_pair[0] if prim_pair else None):
+                continue
+            if k not in best_by_skill or x["level"] < best_by_skill[k]:
+                best_by_skill[k] = x["level"]
+        alts = sorted(([k, v] for k, v in best_by_skill.items()), key=lambda z: (z[1], z[0]))
+        mat_meta[name] = {
+            "primary": ({"skill": prim_pair[0], "level": prim_pair[1]} if prim_pair else None),
+            "alts": [{"skill": k, "level": v} for k, v in alts[:4]],
+            "monster": any(x["kind"] == "monster" for x in arr),
+            "shop": any(x["kind"] == "shop" for x in arr),
+        }
+
+    # ---- 技能 / 背包（第一个页签） ----
+    COMBAT_SKILLS = {"Attack", "Strength", "Defence", "Hitpoints",
+                     "Ranged", "Magic", "Prayer", "Slayer"}
+    skill_rows = []
+    for name, (xp, level) in skills.items():
+        skill_rows.append({
+            "name": name,
+            "xp": round(float(xp), 2),
+            "level": int(level),
+            "combat": name in COMBAT_SKILLS,
+        })
+
+    bank_items = []
+    for iid, qty in bank.items():
+        if int(qty) <= 0:
+            continue
+        it = items.get(iid) or {}
+        tags = sorted({short(t.get("BankTag")) for t in it.get("BankTags") or [] if t.get("BankTag")})
+        bank_items.append({
+            "id": iid,
+            "name": item_name(items, iid),
+            "qty": int(qty),
+            "tags": tags,
+        })
+    bank_items.sort(key=lambda x: x["name"].lower())
+
+    # ---- 主线任务 MQ1–MQ17 ----
+    def display(obj, fallback=None):
+        if not obj:
+            return fallback or "?"
+        dn = obj.get("DisplayName")
+        if isinstance(dn, dict):
+            return dn.get("Singular") or dn.get("Plural") or fallback or obj.get("Id", "?")
+        return dn or fallback or obj.get("Id", "?")
+
+    def level_skill(obj):
+        for q in obj.get("Requirements") or []:
+            if short(q.get("Type")) == "Level":
+                d = q.get("Data") or {}
+                return (short((d.get("Component") or {}).get("Entity")),
+                        int(d.get("Level", 1)))
+        lv = obj.get("Level")
+        return (None, int(lv) if lv is not None else None)
+
+    def parse_quest_states(b):
+        start = -1
+        for m in re.finditer(b"MelvorBase:Quests", b):
+            if b.find(b"MelvorBase:MQ1", m.start(), m.start() + 3000) >= 0:
+                start = m.start()
+                break
+        out = {}
+        if start < 0:
+            return out
+        for m in re.finditer(rb"MelvorBase:(MQ\d+)", b[start:start + 30000]):
+            pos = start + m.start()
+            if b[pos - 1] != len(m.group(0)):
+                continue
+            p = start + m.end()
+            ln = struct.unpack_from("<i", b, p)[0]
+            if ln < 4:
+                continue
+            state = struct.unpack_from("<i", b, p + 4)[0]
+            if state in (0, 1, 2, 3):
+                out[m.group(1).decode()] = state
+        return out
+
+    quest_states = parse_quest_states(b)
+    qmap = {short(q["Id"]): q for q in objs["Quest"]}
+    artisan = {short(r["Id"]): r for r in objs["ArtisanRecipe"]}
+    woodcut = {short(r["Id"]): r for r in objs.get("WoodcuttingRecipe", [])}
+    mining = {short(r["Id"]): r for r in objs.get("MiningRecipe", [])}
+    firemaking = {short(r["Id"]): r for r in objs.get("FiremakingRecipe", [])}
+    farming = {short(r["Id"]): r for r in objs.get("FarmingRecipe", [])}
+    thieving = {short(r["Id"]): r for r in objs.get("ThievingRecipe", [])}
+    hunting = {short(r["Id"]): r for r in objs.get("HuntingAnimal", [])}
+    courses = {short(r["Id"]): r for r in objs.get("AgilityCourse", [])}
+    enemies = {short(r["Id"]): r for r in objs.get("Enemy", [])}
+    dungeons = {short(r["Id"]): r for r in objs.get("Dungeon", [])}
+    events = {short(r["Id"]): r for r in objs.get("AstrologyObservationEvent", [])}
+    techniques = {short(r["Id"]): r for r in objs.get("AgilityTechnique", [])}
+    constellations = {short(r["Id"]): r for r in objs.get("AstrologyConstellation", [])}
+    recipe_lookup = {}
+    for coll in ("ArtisanRecipe", "HerbloreRecipe", "CookingRecipe"):
+        for r in objs.get(coll, []):
+            recipe_lookup[short(r["Id"])] = r
+
+    def skill_req(obj, skill=None):
+        s, lv = level_skill(obj)
+        return s or skill, lv
+
+    def source_text(nm):
+        arr = by_name.get(nm, [])
+        prim = pick_primary(nm, arr)
+        if prim:
+            return "%s Lv %s" % (prim[0]["skill"], prim[0]["level"])
+        if any(x["kind"] == "monster" for x in arr):
+            return "怪物掉落"
+        if any(x["kind"] == "shop" for x in arr):
+            return "商店"
+        return "—"
+
+    def recipe_materials(rid, count=1):
+        r = recipe_lookup.get(rid)
+        if not r:
+            return []
+        prod = 1
+        for p in r.get("Products") or []:
+            if p.get("Quantity"):
+                prod = max(1, int(p["Quantity"]))
+                break
+        crafts = max(1, (int(count) + prod - 1) // prod)
+        out = []
+        for c in ((r.get("Ingredients") or {}).get("Items") or []):
+            nm = item_name(items, short(c["Item"]))
+            out.append({"name": nm, "qty": int(c["Quantity"]) * crafts,
+                        "source": source_text(nm)})
+        return out
+
+    def item_req(text, iid, qty, expand=False):
+        nm = item_name(items, iid)
+        out = {"text": "%s %s ×%s" % (text, nm, qty)}
+        arr = by_name.get(nm, [])
+        prim = pick_primary(nm, arr)
+        if prim:
+            out["skill"] = prim[0]["skill"]
+            out["level"] = prim[0]["level"]
+        if expand:
+            for x in prim:
+                if x["kind"] in ("recipe", "brew", "cook") and x["source"] in recipe_lookup:
+                    out["materials"] = recipe_materials(x["source"], qty)
+                    break
+        return out
+
+    def goal_req(g):
+        typ = short(g.get("Type"))
+        d = g.get("Data") or {}
+        mx = d.get("MaxProgress", 1)
+        if typ == "ActionGainItem":
+            return item_req("获取", short(d.get("Item")), mx, expand=True)
+        if typ == "CombatKillEnemy":
+            name = display(enemies.get(short(d.get("Enemy"))), short(d.get("Enemy")))
+            style = short(d.get("PlayerCombatStyle"))
+            return {"text": "击杀 %s ×%s%s" % (name, mx, ("（%s）" % style if style else ""))}
+        if typ == "ArtisanCreateRecipe":
+            rid = short(d.get("Recipe")); r = artisan.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r) if r else (None, None)
+            return {"text": "制作 %s ×%s" % (name, mx), "skill": sk, "level": lv,
+                    "materials": recipe_materials(rid, mx)}
+        if typ == "FiremakingBurnRecipe":
+            rid = short(d.get("Recipe")); r = firemaking.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Firemaking") if r else ("Firemaking", None)
+            return {"text": "燃烧 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "WoodcuttingCutTree":
+            rid = short(d.get("Recipe")); r = woodcut.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Woodcutting") if r else ("Woodcutting", None)
+            return {"text": "砍 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "MiningMineRock":
+            rid = short(d.get("Recipe")); r = mining.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Mining") if r else ("Mining", None)
+            return {"text": "挖 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "ThievingPickpocketTarget":
+            rid = short(d.get("Target")); r = thieving.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Thieving") if r else ("Thieving", None)
+            return {"text": "偷窃 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "HuntingTrapAnimal":
+            rid = short(d.get("Animal")); r = hunting.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Hunting") if r else ("Hunting", None)
+            return {"text": "捕获 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "AgilityCompleteCourse":
+            rid = short(d.get("Course")); r = courses.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Agility") if r else ("Agility", None)
+            return {"text": "完成 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "FarmingPlantRecipe":
+            rid = short(d.get("Recipe")); r = farming.get(rid)
+            name = display(r, rid); sk, lv = skill_req(r, "Farming") if r else ("Farming", None)
+            return {"text": "种植 %s ×%s" % (name, mx), "skill": sk, "level": lv}
+        if typ == "AstrologyObserveEvent":
+            name = display(events.get(short(d.get("Event"))), short(d.get("Event")))
+            return {"text": "观测 %s ×%s" % (name, mx)}
+        if typ == "CompleteDungeon":
+            name = display(dungeons.get(short(d.get("Dungeon"))), short(d.get("Dungeon")))
+            return {"text": "通关副本 %s" % name}
+        if typ == "AgilityTechniqueLevel":
+            name = display(techniques.get(short(d.get("Technique"))), short(d.get("Technique")))
+            return {"text": "%s 技术等级 %s" % (name, d.get("Level")), "skill": "Agility", "level": d.get("Level")}
+        if typ == "AstrologyMajorNodeUnlockCount":
+            name = display(constellations.get(short(d.get("Constellation"))), short(d.get("Constellation")))
+            return {"text": "%s 大节点 ×%s" % (name, d.get("Count"))}
+        return {"text": typ}
+
+    def costs_reqs(t):
+        out = []
+        c = t.get("Costs") or {}
+        for it in c.get("Items") or []:
+            out.append(item_req("提交", short(it["Item"]), it["Quantity"]))
+        for cur in c.get("Currencies") or []:
+            curid = short(cur["Currency"])
+            label = "GP" if curid == "GoldPieces" else ("Slayer Coins" if curid == "SlayerCoins" else curid)
+            out.append({"text": "提交 %s ×%s" % (label, cur["Quantity"])})
+        return out
+
+    quests = []
+    for n in range(1, 18):
+        qid = "MQ%d" % n
+        q = qmap[qid]
+        steps = []
+        level_map = {}
+        for st in q.get("Steps") or []:
+            tasks = []
+            for t in st.get("TasksInOrder") or []:
+                reqs = [goal_req(g) for g in (t.get("Goals") or [])]
+                reqs += [goal_req(g) for g in (t.get("ConditionGoals") or [])]
+                reqs += costs_reqs(t)
+                for r in reqs:
+                    if r.get("skill") and r.get("level"):
+                        level_map[r["skill"]] = max(level_map.get(r["skill"], 0), r["level"])
+                tasks.append({"id": t.get("Id"), "reqs": reqs})
+            steps.append({"desc": clean_desc(st.get("Description") or ""), "tasks": tasks})
+        rewards = q.get("Rewards") or {}
+        reward_items = [[item_name(items, short(x["Item"])), x["Quantity"]] for x in rewards.get("Items") or []]
+        reward_cur = []
+        for c in rewards.get("Currency") or []:
+            cur = short(c["Currency"])
+            label = "GP" if cur == "GoldPieces" else ("Slayer Coins" if cur == "SlayerCoins" else cur)
+            reward_cur.append([label, c["Quantity"]])
+        chain = []
+        for i in range(1, n + 1):
+            qq = qmap["MQ%d" % i]
+            chain.append({"id": "MQ%d" % i, "name": qq.get("DisplayName"),
+                          "status": quest_states.get("MQ%d" % i, 0)})
+        state = quest_states.get(qid, 0)
+        quests.append({
+            "id": qid,
+            "num": n,
+            "name": q.get("DisplayName"),
+            "chapter": short(q.get("Category")),
+            "description": clean_desc(q.get("Description") or ""),
+            "state": state,
+            "status": "completed" if state == 3 else ("current" if state == 1 else "not_started"),
+            "chain": chain,
+            "steps": steps,
+            "levels": [{"skill": k, "level": v} for k, v in sorted(level_map.items(), key=lambda x: (-x[1], x[0]))],
+            "rewardItems": reward_items,
+            "rewardCur": reward_cur,
+            "rewardCustom": rewards.get("CustomRewards"),
+        })
+
+    quest_completed = sum(1 for q in quests if q["status"] == "completed")
+    quest_current = next((q for q in quests if q["status"] == "current"), None)
+
+    meta = {
+        "save_name": header.get("name", "?"),
+        "gp": int(header.get("gp", 0)),
+        "slayer": int(header.get("slayer_coins", 0)),
+        "generated": "2026-12-14",
+        "version": VERSION,
+        "total": len(rows),
+        "purchased": sum(1 for r in rows if r["purchased"]),
+        "missing": sum(1 for r in rows if not r["purchased"]),
+        "total_level": sum(r["level"] for r in skill_rows),
+        "bank_count": len(bank_items),
+        "bank_qty": sum(r["qty"] for r in bank_items),
+        "quest_total": len(quests),
+        "quest_completed": quest_completed,
+        "quest_current": quest_current["id"] if quest_current else None,
+        "quest_current_name": quest_current["name"] if quest_current else None,
+    }
+
+    data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
+    bank_json = json.dumps(bank_small, ensure_ascii=False).replace("</", "<\\/")
+    matmeta_json = json.dumps(mat_meta, ensure_ascii=False).replace("</", "<\\/")
+    meta_json = json.dumps(meta, ensure_ascii=False)
+    skills_json = json.dumps(skill_rows, ensure_ascii=False).replace("</", "<\\/")
+    bankitems_json = json.dumps(bank_items, ensure_ascii=False).replace("</", "<\\/")
+    curve_json = json.dumps(xp_curve(100))
+    quests_json = json.dumps(quests, ensure_ascii=False).replace("</", "<\\/")
+
+    html = (TEMPLATE.replace("__DATA__", data_json)
+            .replace("__BANK__", bank_json)
+            .replace("__MATMETA__", matmeta_json)
+            .replace("__SKILLS__", skills_json)
+            .replace("__BANKITEMS__", bankitems_json)
+            .replace("__CURVE__", curve_json)
+            .replace("__QUESTS__", quests_json)
+            .replace("__META__", meta_json))
+    with open(args.out, "w", encoding="utf-8") as f:
+        f.write(html)
+
+    # 初始统计（方便校验）
+    gp = sl = pieces = 0
+    mats = collections.Counter()
+    for r in rows:
+        if r["purchased"]:
+            continue
+        for label, q in r["costsCur"]:
+            if label == "GP":
+                gp += q
+            elif label == "Slayer Coins":
+                sl += q
+        for name, q in r["costsItems"]:
+            mats[name] += q
+            pieces += q
+    print("Melvor2Helper v%s 已写入：%s" % (VERSION, args.out))
+    print("技能：%d / 背包：%d 种" % (len(skill_rows), len(bank_items)))
+    print("升级项：%d（已购 %d，缺失 %d）" % (meta["total"], meta["purchased"], meta["missing"]))
+    print("缺失材料：%d 种 / %s 件" % (len(mats), format(pieces, ",")))
+    print("缺失货币：GP %s / Slayer Coins %s" % (format(gp, ","), format(sl, ",")))
+
+
+TEMPLATE = r"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melvor2Helper</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --line: #e3e6ea; --text: #1f2937;
+    --muted: #6b7280; --accent: #2563eb; --accent-soft: #eff6ff;
+    --ok: #047857; --ok-soft: #ecfdf5; --warn: #b45309; --warn-soft: #fffbeb;
+    --missing: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 24px 22px 60px; }
+  header.top { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; justify-content: space-between; margin-bottom: 18px; }
+  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .k { font-size: 12px; color: var(--muted); }
+  .card .v { font-size: 20px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card.warn .v { color: var(--warn); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 18px; overflow: hidden; }
+  .sec-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+    padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .sec-head h2 { margin: 0; font-size: 17px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type="search"], select { border: 1px solid var(--line); background: #fff; color: var(--text);
+    border-radius: 8px; padding: 7px 9px; font: inherit; }
+  input[type="search"] { min-width: 250px; }
+  button { border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 8px;
+    padding: 7px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #f3f4f6; }
+  .tablewrap { overflow: auto; max-height: 72vh; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; vertical-align: top; text-align: left; }
+  th { position: sticky; top: 0; z-index: 2; background: #fafbfc; font-size: 12px; color: #4b5563; white-space: nowrap; }
+  tr.purchased td { background: var(--ok-soft); }
+  tr.purchased td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+  tr.hidden { display: none; }
+  td.cb { width: 38px; text-align: center; }
+  input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .name { font-weight: 650; }
+  .catcell { white-space: nowrap; }
+  .cat { display: inline-block; border: 1px solid #dbeafe; background: #eff6ff; color: #1d4ed8;
+    border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; }
+  .desc { color: var(--muted); font-size: 12.5px; margin-top: 2px; max-width: 620px; }
+  .meta { color: #9ca3af; font-size: 11.5px; margin-top: 4px; }
+  .idtag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #9ca3af; }
+  .pill { display: inline-block; border: 1px solid var(--line); background: #f9fafb; color: #4b5563;
+    border-radius: 999px; padding: 1px 7px; margin: 1px 2px 1px 0; font-size: 11.5px; white-space: nowrap; }
+  .pill.cost { background: #f8fafc; }
+  .pill.req { background: #f5f3ff; border-color: #e9e4ff; color: #5b21b6; }
+  .pill.warn { background: var(--warn-soft); border-color: #fde68a; color: var(--warn); }
+  .muted { color: var(--muted); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lvl { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .srcmain { font-weight: 600; color: #374151; }
+  .srcalts { color: #9ca3af; font-size: 11.5px; margin-top: 2px; }
+  .foot { padding: 10px 16px; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); }
+  .note { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; color: var(--muted); font-size: 12.5px; margin-top: 14px; }
+  .flexline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 820px) {
+    .desc { max-width: none; }
+    th:nth-child(3), td:nth-child(3) { min-width: 180px; }
+    th:nth-child(4), td:nth-child(4) { min-width: 180px; }
+    th:nth-child(5), td:nth-child(5) { min-width: 220px; }
+  }
+
+  .version { font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft);
+    border: 1px solid #dbeafe; border-radius: 999px; padding: 2px 8px; vertical-align: middle; margin-left: 6px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 18px; }
+  .tab-btn { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
+    padding: 10px 14px; color: var(--muted); font-weight: 600; }
+  .tab-btn:hover { background: #f3f4f6; }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .shop-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin: 4px 0 0; }
+  .skill-groups { padding: 14px 16px 4px; }
+  .skill-group { margin-bottom: 16px; }
+  .skill-group h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+  .skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+  .skill-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; }
+  .skill-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .skill-name { font-weight: 650; }
+  .skill-lv { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent); }
+  .skill-xp { color: var(--muted); font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .progress { height: 6px; background: #edf0f3; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .progress > i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .skill-next { color: #9ca3af; font-size: 11.5px; margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .bank-tags .pill { margin-bottom: 0; }
+
+  .quest-list { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .quest-card { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+  .quest-card > summary { cursor: pointer; padding: 11px 14px; display: flex; align-items: center; gap: 10px; list-style: none; }
+  .quest-card > summary::-webkit-details-marker { display: none; }
+  .quest-card[open] > summary { background: #fafbfc; border-bottom: 1px solid var(--line); }
+  .quest-title { font-weight: 650; }
+  .quest-meta { color: var(--muted); font-size: 12px; }
+  .qbadge { border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+  .qdone { color: var(--ok); background: var(--ok-soft); border: 1px solid #a7f3d0; }
+  .qcurrent { color: var(--accent); background: var(--accent-soft); border: 1px solid #bfdbfe; }
+  .qlocked { color: var(--muted); background: #f3f4f6; border: 1px solid var(--line); }
+  .quest-body { padding: 12px 14px 15px; }
+  .quest-desc { color: #4b5563; font-size: 13px; max-width: 1000px; }
+  .qsection { margin-top: 12px; }
+  .qsection h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .chain { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+  .chain .pill { margin: 0; }
+  .qstep { margin-top: 10px; padding-left: 10px; border-left: 3px solid #e5e7eb; }
+  .qstep-desc { font-weight: 600; font-size: 13px; }
+  .reqlist { margin: 5px 0 0; padding-left: 18px; }
+  .reqlist li { margin: 3px 0; }
+  .qrewards { display: flex; flex-wrap: wrap; gap: 2px; }
+  .qcustom { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+  .qmats { margin-top: 4px; padding: 5px 7px; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 7px; font-size: 12px; }
+  .qmats .lbl { color: var(--muted); margin-right: 5px; }
+  .qmat { display: inline-block; margin: 1px 4px 1px 0; white-space: nowrap; }
+  .qmsrc { color: #9ca3af; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Melvor2Helper <span class="version" id="appVersion"></span></h1>
+      <div class="sub">存档：<span id="saveName"></span> · 技能/背包 · 主线任务 · Shop 升级</div>
+    </div>
+    <div class="flexline">
+      <button id="updateBtn" type="button">更新存档信息</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" type="button" data-tab="overview">技能与背包</button>
+    <button class="tab-btn" type="button" data-tab="quests">主线任务</button>
+    <button class="tab-btn" type="button" data-tab="shop">Shop 升级</button>
+  </nav>
+
+  <div id="tab-overview" class="tab-panel active">
+    <div class="cards">
+      <div class="card"><div class="k">总等级</div><div class="v" id="ovTotalLevel">—</div></div>
+      <div class="card"><div class="k">技能</div><div class="v" id="ovSkillCount">—</div></div>
+      <div class="card"><div class="k">金币</div><div class="v" id="ovGP">—</div></div>
+      <div class="card"><div class="k">Slayer Coins</div><div class="v" id="ovSC">—</div></div>
+      <div class="card"><div class="k">背包物品种类</div><div class="v" id="ovBankKinds">—</div></div>
+      <div class="card"><div class="k">背包总数量</div><div class="v" id="ovBankQty">—</div></div>
+    </div>
+
+    <section>
+      <div class="sec-head">
+        <div>
+          <h2>技能状态</h2>
+          <div class="sub">等级、当前 XP 与距下一级进度；满级 99。</div>
+        </div>
+      </div>
+      <div class="skill-groups" id="skillGroups"></div>
+    </section>
+
+    <section>
+      <div class="sec-head">
+        <div>
+          <h2>背包库存</h2>
+          <div class="sub">全部持有物品；支持搜索、排序和按类别筛选。</div>
+        </div>
+        <div class="toolbar">
+          <input id="bankSearch" type="search" placeholder="搜索物品 / ID / 类别…">
+          <select id="bankSort">
+            <option value="qty-desc">数量：多→少</option>
+            <option value="name-asc">名称：A→Z</option>
+            <option value="name-desc">名称：Z→A</option>
+            <option value="qty-asc">数量：少→多</option>
+          </select>
+          <select id="bankTag">
+            <option value="all">全部类别</option>
+          </select>
+        </div>
+      </div>
+      <div class="tablewrap">
+        <table id="bankTable">
+          <thead><tr>
+            <th>物品</th>
+            <th class="num">数量</th>
+            <th>类别</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="foot" id="bankFoot"></div>
+    </section>
+  </div>
+
+
+  <div id="tab-quests" class="tab-panel">
+    <div class="cards">
+      <div class="card"><div class="k">主线任务</div><div class="v" id="qTotal">—</div></div>
+      <div class="card"><div class="k">已完成</div><div class="v" id="qDone">—</div></div>
+      <div class="card"><div class="k">进行中</div><div class="v" id="qCurrentCount">—</div></div>
+      <div class="card"><div class="k">当前任务</div><div class="v" id="qCurrent">—</div></div>
+    </div>
+
+    <section>
+      <div class="sec-head">
+        <div>
+          <h2>主线任务</h2>
+          <div class="sub">MQ1–MQ17；显示任务链、目标需求、消耗与奖励。已完成任务默认折叠。</div>
+        </div>
+        <div class="toolbar">
+          <input id="questSearch" type="search" placeholder="搜索任务 / 目标 / 材料…">
+          <select id="questFilter">
+            <option value="all">全部状态</option>
+            <option value="current">进行中</option>
+            <option value="not_started">未开始</option>
+            <option value="completed">已完成</option>
+          </select>
+        </div>
+      </div>
+      <div id="questList" class="quest-list"></div>
+      <div class="foot" id="questFoot"></div>
+    </section>
+  </div>
+
+  <div id="tab-shop" class="tab-panel">
+    <div class="shop-head">
+      <div>
+        <h2 style="margin:0 0 4px;font-size:19px;">Shop 升级</h2>
+        <div class="sub">勾选 = 已购买；基础工具（Axe/Pickaxe/FishingRod）按同阶 Head/Reel 推导；取消勾选会自动计入缺失材料。</div>
+      </div>
+    </div>
+
+    <div class="cards">
+    <div class="card"><div class="k">升级项</div><div class="v" id="statTotal">—</div></div>
+    <div class="card"><div class="k">已勾选 / 已购买</div><div class="v" id="statBought">—</div></div>
+    <div class="card warn"><div class="k">未勾选 / 缺失</div><div class="v" id="statMissing">—</div></div>
+    <div class="card"><div class="k">缺失材料</div><div class="v" id="statMats">—</div></div>
+    <div class="card"><div class="k">缺失 GP</div><div class="v" id="statGP">—</div></div>
+    <div class="card"><div class="k">缺失 Slayer Coins</div><div class="v" id="statSC">—</div></div>
+  </div>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>升级项</h2>
+        <div class="sub">已购买的会预先勾选，可手动改；未勾选项会计入下方缺失材料。</div>
+      </div>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="搜索升级 / 前置 / 材料…">
+        <select id="catFilter">
+          <option value="all">全部类别</option>
+        </select>
+        <select id="filter">
+          <option value="all">全部状态</option>
+          <option value="missing">只看未购买</option>
+          <option value="bought">只看已购买</option>
+        </select>
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table id="upgradeTable">
+        <thead><tr>
+          <th class="cb">已购</th>
+          <th>类别</th>
+          <th>升级描述</th>
+          <th>前置需求</th>
+          <th>消耗材料</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="foot" id="tableFoot"></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>缺失材料</h2>
+        <div class="sub">按“主要获取技能等级”升序；同材料多来源时在下方列出备选，不按数量。</div>
+      </div>
+      <div class="toolbar">
+        <label class="flexline muted"><input id="onlyGap" type="checkbox"> 只看银行不足</label>
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table id="matTable">
+        <thead><tr>
+          <th>材料</th>
+          <th>来源等级</th>
+          <th class="num">需求</th>
+          <th class="num">银行现有</th>
+          <th class="num">缺口</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="foot" id="matFoot"></div>
+  </section>
+
+  <div class="note">
+    口径：仅统计一次性永久升级；排除可重复购买的 resource/item，以及 AgilityMark 套装/手套、Arena 奖励、QuestRewards、Slayer 补给等装备/外观/任务奖励类商店。
+    “来源等级”指获取该材料本身的主要技能等级（如 SteelBar → Smithing 25）；同一材料有多个获取方式时会在下方列出备选。
+    不折算矿石/原木，直接按商店扣除的材料统计。
+  </div>
+  </div>
+</div>
+
+<script>
+const DATA = __DATA__;
+const BANK = __BANK__;
+const MATMETA = __MATMETA__;
+const META = __META__;
+const SKILLS = __SKILLS__;
+const BANK_ITEMS = __BANKITEMS__;
+const XP_CURVE = __CURVE__;
+const QUESTS = __QUESTS__;
+const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
+const TAB_KEY = "melvor2helper_tab";
+const SHOP_CAT_KEY = "melvor2helper_shop_cat";
+
+const $ = (s) => document.querySelector(s);
+const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[c]));
+
+const initial = Object.fromEntries(DATA.map(r => [r.id, !!r.purchased]));
+let state = Object.assign({}, initial);
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+  if (saved && typeof saved === "object") {
+    for (const id of Object.keys(state)) if (id in saved) state[id] = !!saved[id];
+  }
+} catch (e) {}
+
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function costHtml(r) {
+  const out = [];
+  for (const [name, q] of r.costsItems) out.push(`<span class="pill cost">${esc(name)} ×${fmt(q)}</span>`);
+  for (const [name, q] of r.costsCur) out.push(`<span class="pill cost">${esc(name)} ×${fmt(q)}</span>`);
+  return out.length ? out.join("") : '<span class="muted">—</span>';
+}
+
+function reqHtml(r) {
+  if (!r.reqs.length) return '<span class="muted">无</span>';
+  let html = r.reqs.map(x => `<span class="pill req">${esc(x)}</span>`).join("");
+  const missingPre = r.prereqIds.filter(id => !state[id]);
+  if (state[r.id] && missingPre.length) {
+    html += `<span class="pill warn">前置未勾选：${missingPre.map(esc).join(", ")}</span>`;
+  }
+  return html;
+}
+
+function rowSearch(r) {
+  return [r.id, r.name, r.desc, r.reqText, r.category, r.cat, r.group,
+    ...r.costsItems.map(x => x[0]), ...r.costsCur.map(x => x[0])].join(" ").toLowerCase();
+}
+
+function buildTable() {
+  const tbody = $("#upgradeTable tbody");
+  tbody.innerHTML = DATA.map((r, idx) => {
+    const checked = state[r.id] ? "checked" : "";
+    return `<tr data-id="${esc(r.id)}" data-cat="${esc(r.cat)}" data-search="${esc(rowSearch(r))}" class="${state[r.id] ? "purchased" : ""}">
+      <td class="cb"><input type="checkbox" data-id="${esc(r.id)}" ${checked}></td>
+      <td class="catcell"><span class="cat">${esc(r.cat)}</span></td>
+      <td>
+        <div class="name">${esc(r.name)}</div>
+        ${r.desc ? `<div class="desc">${esc(r.desc)}</div>` : ""}
+        <div class="meta">${esc(r.group)}${r.level ? ` · Lv ${r.level}` : ""} · <span class="idtag">${esc(r.id)}</span></div>
+      </td>
+      <td>${reqHtml(r)}</td>
+      <td>${costHtml(r)}</td>
+    </tr>`;
+  }).join("");
+
+  tbody.addEventListener("change", (ev) => {
+    const cb = ev.target.closest('input[type="checkbox"][data-id]');
+    if (!cb) return;
+    const id = cb.dataset.id;
+    state[id] = cb.checked;
+    const tr = cb.closest("tr");
+    tr.classList.toggle("purchased", cb.checked);
+    // 所有行的前置警告都可能变化（勾选/取消前置会影响依赖项）
+    for (const r of DATA) {
+      const row = document.querySelector(`#upgradeTable tr[data-id="${CSS.escape(r.id)}"]`);
+      if (row) row.children[3].innerHTML = reqHtml(r);
+    }
+    saveState();
+    applyFilter();
+    renderSummary();
+    renderMaterials();
+  });
+}
+
+function applyFilter() {
+  const q = ($("#search").value || "").trim().toLowerCase();
+  const mode = $("#filter").value;
+  const cat = $("#catFilter").value;
+  let visible = 0;
+  document.querySelectorAll("#upgradeTable tbody tr").forEach(tr => {
+    const id = tr.dataset.id;
+    const bought = !!state[id];
+    const modeOk = mode === "all" || (mode === "missing" && !bought) || (mode === "bought" && bought);
+    const catOk = cat === "all" || tr.dataset.cat === cat;
+    const qOk = !q || (tr.dataset.search || "").includes(q);
+    const show = modeOk && catOk && qOk;
+    tr.classList.toggle("hidden", !show);
+    if (show) visible++;
+  });
+  $("#tableFoot").textContent = `显示 ${visible} / ${DATA.length} 项`;
+}
+
+function totals() {
+  let gp = 0, sc = 0, pieces = 0, missing = 0, bought = 0;
+  const mats = {};
+  for (const r of DATA) {
+    if (state[r.id]) { bought++; continue; }
+    missing++;
+    for (const [name, q] of r.costsItems) {
+      if (!mats[name]) mats[name] = { qty: 0, levels: new Set(), sources: [] };
+      mats[name].qty += q;
+      mats[name].levels.add(r.level || 0);
+      mats[name].sources.push({ name: r.name, level: r.level || 0 });
+      pieces += q;
+    }
+    for (const [name, q] of r.costsCur) {
+      if (name === "GP") gp += q;
+      else if (name === "Slayer Coins") sc += q;
+    }
+  }
+  return { gp, sc, pieces, missing, bought, mats };
+}
+
+function renderSummary() {
+  const t = totals();
+  $("#statTotal").textContent = fmt(DATA.length);
+  $("#statBought").textContent = fmt(t.bought);
+  $("#statMissing").textContent = fmt(t.missing);
+  $("#statMats").textContent = `${fmt(Object.keys(t.mats).length)} 种 / ${fmt(t.pieces)} 件`;
+  $("#statGP").textContent = fmt(t.gp);
+  $("#statSC").textContent = fmt(t.sc);
+}
+
+function sourceCell(name) {
+  const m = MATMETA[name] || { primary: null, alts: [], monster: false, shop: false };
+  const main = m.primary ? `${esc(m.primary.skill)} Lv ${m.primary.level}` : (m.monster ? "怪物掉落" : (m.shop ? "商店" : "—"));
+  const alts = [];
+  for (const a of m.alts) alts.push(`${a.skill} Lv ${a.level}`);
+  if (m.primary && m.monster) alts.push("怪物掉落");
+  if (m.primary && m.shop) alts.push("商店");
+  const altText = alts.length ? `<div class="srcalts">另：${alts.map(esc).join(" / ")}</div>` : "";
+  return `<div class="srcmain">${main}</div>${altText}`;
+}
+
+function renderMaterials() {
+  const t = totals();
+  const rows = Object.entries(t.mats).map(([name, m]) => {
+    const meta = MATMETA[name] || { primary: null, alts: [], monster: false, shop: false };
+    const minLevel = meta.primary ? meta.primary.level : Number.POSITIVE_INFINITY;
+    const bank = Number(BANK[name] || 0);
+    const gap = Math.max(0, m.qty - bank);
+    const full = [];
+    if (meta.primary) full.push(`${meta.primary.skill} Lv ${meta.primary.level}`);
+    for (const a of meta.alts) full.push(`${a.skill} Lv ${a.level}`);
+    if (meta.monster) full.push("怪物掉落");
+    if (meta.shop) full.push("商店");
+    return { name, m, minLevel, bank, gap, full: full.join(" / ") };
+  });
+  rows.sort((a, b) => (a.minLevel === b.minLevel ? 0 : (a.minLevel < b.minLevel ? -1 : 1)) || a.name.localeCompare(b.name));
+
+  const onlyGap = $("#onlyGap").checked;
+  const shown = rows.filter(r => !onlyGap || r.gap > 0);
+  const tbody = $("#matTable tbody");
+  tbody.innerHTML = shown.map(r => {
+    return `<tr>
+      <td class="name" title="${esc(r.full)}">${esc(r.name)}</td>
+      <td class="lvl" title="${esc(r.full)}">${sourceCell(r.name)}</td>
+      <td class="num">${fmt(r.m.qty)}</td>
+      <td class="num muted">${fmt(r.bank)}</td>
+      <td class="num ${r.gap ? "missing" : "muted"}">${fmt(r.gap)}</td>
+    </tr>`;
+  }).join("");
+
+  const totalGap = rows.reduce((a, r) => a + r.gap, 0);
+  $("#matFoot").innerHTML = `显示 ${shown.length} / ${rows.length} 种 · 需求 ${fmt(t.pieces)} 件 · 银行缺口 ${fmt(totalGap)} 件 · GP ${fmt(t.gp)} · Slayer Coins ${fmt(t.sc)}`;
+}
+
+function buildCategoryFilter() {
+  const sel = $("#catFilter");
+  const seen = [];
+  for (const r of DATA) if (!seen.includes(r.cat)) seen.push(r.cat);
+  for (const c of seen) {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = c;
+    sel.appendChild(opt);
+  }
+  try {
+    const saved = localStorage.getItem(SHOP_CAT_KEY);
+    if (saved && Array.from(sel.options).some(o => o.value === saved)) sel.value = saved;
+  } catch (e) {}
+}
+
+
+function activateTab(name) {
+  const valid = ["overview", "quests", "shop"].includes(name) ? name : "overview";
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === valid));
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + valid));
+  try { localStorage.setItem(TAB_KEY, valid); } catch (e) {}
+}
+
+function renderOverview() {
+  $("#ovTotalLevel").textContent = fmt(META.total_level);
+  $("#ovSkillCount").textContent = fmt(SKILLS.length);
+  $("#ovGP").textContent = fmt(META.gp);
+  $("#ovSC").textContent = fmt(META.slayer);
+  $("#ovBankKinds").textContent = fmt(META.bank_count);
+  $("#ovBankQty").textContent = fmt(META.bank_qty);
+
+  const groups = [
+    ["战斗技能", SKILLS.filter(s => s.combat)],
+    ["非战斗技能", SKILLS.filter(s => !s.combat)],
+  ];
+  $("#skillGroups").innerHTML = groups.map(([title, items]) => {
+    const cards = items.map(s => {
+      const cur = Number(XP_CURVE[s.level - 1] || 0);
+      const next = s.level < 99 ? Number(XP_CURVE[s.level]) : null;
+      const pct = next ? Math.max(0, Math.min(100, (s.xp - cur) / (next - cur) * 100)) : 100;
+      const nextText = next ? `距 Lv ${s.level + 1} 还需 ${fmt(Math.max(0, Math.ceil(next - s.xp)))} XP` : "MAX";
+      return `<div class="skill-card">
+        <div class="skill-top"><span class="skill-name">${esc(s.name)}</span><span class="skill-lv">Lv ${s.level}</span></div>
+        <div class="skill-xp">XP ${fmt(Math.floor(s.xp))}</div>
+        <div class="progress"><i style="width:${pct.toFixed(2)}%"></i></div>
+        <div class="skill-next">${nextText}</div>
+      </div>`;
+    }).join("");
+    return `<div class="skill-group"><h3>${title}</h3><div class="skill-grid">${cards}</div></div>`;
+  }).join("");
+}
+
+function bankTagsHtml(item) {
+  if (!item.tags.length) return '<span class="muted">—</span>';
+  const shown = item.tags.slice(0, 3).map(t => `<span class="pill">${esc(t)}</span>`).join("");
+  const more = item.tags.length > 3 ? `<span class="pill">+${item.tags.length - 3}</span>` : "";
+  return `<span class="bank-tags" title="${esc(item.tags.join(" / "))}">${shown}${more}</span>`;
+}
+
+function buildBankTagFilter() {
+  const sel = $("#bankTag");
+  const tags = [];
+  for (const it of BANK_ITEMS) for (const t of it.tags) if (!tags.includes(t)) tags.push(t);
+  tags.sort((a, b) => a.localeCompare(b));
+  for (const t of tags) {
+    const opt = document.createElement("option");
+    opt.value = t;
+    opt.textContent = t;
+    sel.appendChild(opt);
+  }
+}
+
+function renderBank() {
+  const q = ($("#bankSearch").value || "").trim().toLowerCase();
+  const tag = $("#bankTag").value;
+  const sort = $("#bankSort").value;
+  let rows = BANK_ITEMS.filter(it => {
+    const tagOk = tag === "all" || it.tags.includes(tag);
+    const qOk = !q || [it.id, it.name, ...it.tags].join(" ").toLowerCase().includes(q);
+    return tagOk && qOk;
+  });
+  rows = rows.slice().sort((a, b) => {
+    if (sort === "name-asc") return a.name.localeCompare(b.name);
+    if (sort === "name-desc") return b.name.localeCompare(a.name);
+    if (sort === "qty-asc") return (a.qty - b.qty) || a.name.localeCompare(b.name);
+    return (b.qty - a.qty) || a.name.localeCompare(b.name);
+  });
+  $("#bankTable tbody").innerHTML = rows.map(it => `<tr>
+    <td class="name" title="${esc(it.id)}">${esc(it.name)}</td>
+    <td class="num">${fmt(it.qty)}</td>
+    <td>${bankTagsHtml(it)}</td>
+  </tr>`).join("");
+  const shownQty = rows.reduce((a, it) => a + it.qty, 0);
+  $("#bankFoot").textContent = `显示 ${fmt(rows.length)} / ${fmt(BANK_ITEMS.length)} 种 · 合计 ${fmt(shownQty)} 件`;
+}
+
+
+const QSTATUS = { completed: "已完成", current: "进行中", not_started: "未开始" };
+const QCLASS = { completed: "qdone", current: "qcurrent", not_started: "qlocked" };
+
+function questReqHtml(r) {
+  const lv = (r.skill && r.level) ? `<span class="pill req">${esc(r.skill)} Lv ${r.level}</span>` : "";
+  let mats = "";
+  if (r.materials && r.materials.length) {
+    mats = `<div class="qmats"><span class="lbl">生产材料（合计）：</span>${r.materials.map(m =>
+      `<span class="qmat">${esc(m.name)} ×${fmt(m.qty)} <span class="qmsrc">[${esc(m.source)}]</span></span>`).join("")}</div>`;
+  }
+  return `<div>${esc(r.text)} ${lv}</div>${mats}`;
+}
+
+function questText(q) {
+  const parts = [q.id, q.name, q.description, q.chapter];
+  for (const st of q.steps) {
+    parts.push(st.desc);
+    for (const t of st.tasks) for (const r of t.reqs) parts.push(r.text);
+  }
+  return parts.join(" ").toLowerCase();
+}
+
+function renderQuests() {
+  const total = QUESTS.length;
+  const done = QUESTS.filter(q => q.status === "completed").length;
+  const current = QUESTS.filter(q => q.status === "current");
+  $("#qTotal").textContent = fmt(total);
+  $("#qDone").textContent = fmt(done);
+  $("#qCurrentCount").textContent = fmt(current.length);
+  $("#qCurrent").textContent = current.length ? `${current[0].id} · ${current[0].name}` : "—";
+
+  const q = ($("#questSearch").value || "").trim().toLowerCase();
+  const f = $("#questFilter").value;
+  const rows = QUESTS.filter(quest => {
+    const statusOk = f === "all" || quest.status === f;
+    const qOk = !q || questText(quest).includes(q);
+    return statusOk && qOk;
+  });
+
+  $("#questList").innerHTML = rows.map(quest => {
+    const open = quest.status === "current" ? " open" : "";
+    const chain = quest.chain.map(c => {
+      const cls = QCLASS[c.status === 3 ? "completed" : (c.status === 1 ? "current" : "not_started")];
+      return `<span class="pill ${cls}" title="${esc(c.name)}">${esc(c.id)}</span>`;
+    }).join("");
+    const levels = quest.levels.length
+      ? quest.levels.map(l => `<span class="pill req">${esc(l.skill)} Lv ${l.level}</span>`).join("")
+      : '<span class="muted">—</span>';
+    const steps = quest.steps.map((st, i) => {
+      const tasks = st.tasks.map((t, ti) => {
+        const lines = t.reqs.length ? t.reqs.map(r => `<li>${questReqHtml(r)}</li>`).join("") : '<li class="muted">无具体目标</li>';
+        return `<ul class="reqlist">${lines}</ul>`;
+      }).join("");
+      return `<div class="qstep"><div class="qstep-desc">Step ${i + 1} · ${esc(st.desc)}</div>${tasks}</div>`;
+    }).join("");
+    const rewards = [
+      ...quest.rewardItems.map(([n, qty]) => `<span class="pill cost">${esc(n)} ×${fmt(qty)}</span>`),
+      ...quest.rewardCur.map(([n, qty]) => `<span class="pill cost">${esc(n)} ×${fmt(qty)}</span>`),
+    ].join("");
+    const custom = quest.rewardCustom ? `<div class="qcustom">${esc(quest.rewardCustom)}</div>` : "";
+    return `<details class="quest-card" data-status="${quest.status}" data-search="${esc(questText(quest))}"${open}>
+      <summary>
+        <span class="qbadge ${QCLASS[quest.status]}">${QSTATUS[quest.status]}</span>
+        <span class="quest-title">${esc(quest.id)} · ${esc(quest.name)}</span>
+        <span class="quest-meta">${esc(quest.chapter)} · ${quest.steps.length} steps</span>
+      </summary>
+      <div class="quest-body">
+        ${quest.description ? `<div class="quest-desc">${esc(quest.description)}</div>` : ""}
+        <div class="qsection"><h4>任务链（含本任务）</h4><div class="chain">${chain}</div></div>
+        <div class="qsection"><h4>关键技能等级</h4><div class="chain">${levels}</div></div>
+        <div class="qsection"><h4>目标与需求</h4>${steps}</div>
+        <div class="qsection"><h4>奖励</h4><div class="qrewards">${rewards || '<span class="muted">—</span>'}</div>${custom}</div>
+      </div>
+    </details>`;
+  }).join("");
+
+  $("#questFoot").textContent = `显示 ${fmt(rows.length)} / ${fmt(total)} 个主线任务`;
+}
+
+$("#appVersion").textContent = "v" + META.version;
+$("#saveName").textContent = META.save_name;
+$("#filter").value = "missing";
+$("#questFilter").value = "current";
+renderOverview();
+renderQuests();
+buildBankTagFilter();
+renderBank();
+buildCategoryFilter();
+buildTable();
+renderSummary();
+renderMaterials();
+applyFilter();
+
+$("#search").addEventListener("input", applyFilter);
+$("#filter").addEventListener("change", applyFilter);
+$("#catFilter").addEventListener("change", () => {
+  try { localStorage.setItem(SHOP_CAT_KEY, $("#catFilter").value); } catch (e) {}
+  applyFilter();
+});
+$("#onlyGap").addEventListener("change", renderMaterials);
+async function updateSave() {
+  const btn = $("#updateBtn");
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "更新中…";
+  try {
+    const res = await fetch("/api/update", { method: "POST" });
+    const data = await res.json().catch(() => ({ ok: false, message: "服务器返回异常" }));
+    if (!res.ok || !data.ok) throw new Error(data.message || ("HTTP " + res.status));
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    btn.textContent = "已更新，正在刷新…";
+    location.reload();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = oldText;
+    alert("更新失败：" + e.message + "\n\n请先运行：python3 -I melvor2helper_server.py\n然后用它打开的本地地址访问页面。");
+  }
+}
+$("#updateBtn").addEventListener("click", updateSave);
+$("#bankSearch").addEventListener("input", renderBank);
+$("#bankSort").addEventListener("change", renderBank);
+$("#bankTag").addEventListener("change", renderBank);
+$("#questSearch").addEventListener("input", renderQuests);
+$("#questFilter").addEventListener("change", renderQuests);
+document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => activateTab(b.dataset.tab)));
+activateTab(localStorage.getItem(TAB_KEY) || "overview");
+</script>
+</body>
+</html>
+"""
+
+
+if __name__ == "__main__":
+    main()
