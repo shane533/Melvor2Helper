@@ -6,6 +6,17 @@ Melvor2Helper 使用 Semantic Versioning：`Major.Minor.Patch`。
 - **Minor**：功能更新
 - **Major**：仅在用户显式要求时增加
 
+## [Unreleased]
+
+## [1.7.0] - 2026-12-16
+
+### Added
+- 「升级规划」新增 `Agility` 页签：展示当前存档下最快的 Agility Mark 刷取路径、期望 Marks/h、每圈期望掉落、单圈耗时、完成率与当前技术等级。
+- 新增当前可进入训练场路径的期望 Agility Marks/h 榜单；按 path 完成时的 `数量 × 概率` 结算，失败重来不计。
+
+### Changed
+- 版本号改由根目录 `VERSION` 提供，并接入 `scripts/release.mjs` / `scripts/check-version.mjs`。
+
 ## [1.6.2] - 2026-12-15
 
 ### Fixed

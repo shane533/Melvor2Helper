@@ -36,6 +36,11 @@
 未建模（占比小，或需要额外资源）：
   Evading 的 -8% interval、Rappelling 的 +10% 跳障碍、shortcut（要材料）、
   Agility Marks 商店 / 占星 / 宠物的全局经验与 interval 加成。
+
+Agility Mark 产出：
+  * `RandomObstacleProducts` 在完成整条 path 时结算，Quantity 是触发时数量，
+    Chance 是每次完成 path 的触发概率；失败重来不给。
+  * 每圈期望 Marks = Σ(Quantity × Chance)，期望 Marks/小时 = 每圈期望 × 完成圈数/小时。
 """
 import argparse
 import json
@@ -266,6 +271,24 @@ def path_stats(path, tech_levels):
         "damage": max(o["damage"] for o in obs),
         "laps_to_complete_p": math.prod(ss),
     }
+
+
+def path_mark_products(path):
+    """完成整条 path 时 Agility Mark 的期望产出。"""
+    out = 0.0
+    for prod in path.get("RandomObstacleProducts") or []:
+        if short(prod.get("Item")) != "AgilityMark":
+            continue
+        out += float(prod.get("Quantity", 0)) * float(prod.get("Chance", 0))
+    return out
+
+
+def mark_stats(path, tech_levels):
+    """在 path_stats 基础上补上每圈期望与每小时期望 Agility Marks。"""
+    st = path_stats(path, tech_levels)
+    st["marks_per_lap"] = path_mark_products(path)
+    st["marks_per_h"] = st["marks_per_lap"] * st["laps_per_h"]
+    return st
 
 
 # ---------------- 可用性 ----------------

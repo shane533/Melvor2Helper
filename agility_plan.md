@@ -107,6 +107,8 @@ Balance 1 单圈只 12s、100% 成功，但 XP/圈太低；Climb 5 虽然 100% �
   （30% 自动进食 = 186）单次失败不会死，但**连续失败**要留意；高级 course 建议常备食物。
 * 未建模：Evading 的 −8% interval、Rappelling 的 +10% 跳障碍、shortcut（要材料）、
   Agility Marks 商店 / 占星 / 宠物的全局加成。这些对所有 path 是近似同比例的，不影响排序。
+* Agility Mark 的 path 掉落由 `path_mark_products` / `mark_stats` 计算（完成整圈才结算）；
+  商店、占星、宠物等全局加成仍未计入。
 * 技术等级上限 40：高难度 course（Climb 7、Arena 4、Midnight Escape 的 difficulty 41）在 40 级时
   仍有 2~24% 失败率，不是「练满就 100%」。
 

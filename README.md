@@ -30,7 +30,7 @@
 | `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 升级规划 + Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 升级规划（Crafting / Agility Mark 最快路径）+ Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
@@ -38,7 +38,7 @@
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
-| `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排 |
+| `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排；并提供 Agility Mark 每圈/每小时期望计算，供页面「升级规划 → Agility」使用 |
 | `runecrafting_plan.py` / `runecrafting_plan.md` | **Runecrafting 升级路线**：`Steps × BaseInterval` 的 XP/秒、按库存贪心排路线、材料瓶颈与自给自足方案 |
 | `astrology_plan.py` / `astrology_plan.md` | **Astrology 星座点满时间**：knowledge 阈值、每节点 +2% 加速、各星座剩余耗时与顺序规划 |
 | `smithing_plan.py` / `smithing_plan.md` | **Smithing 升级路线**：Steps/熔炼、Skip/Preservation/Doubling、按库存/矿石自动排 |

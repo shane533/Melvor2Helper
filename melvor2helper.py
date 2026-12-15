@@ -16,10 +16,9 @@ import re
 import struct
 import sys
 
-VERSION = "1.6.2"
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "MelvorBase.json")
+VERSION = open(os.path.join(HERE, "VERSION"), encoding="utf-8").read().strip()
 
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -114,6 +113,73 @@ def item_name(items, iid):
     if isinstance(dn, str) and dn:
         return dn
     return short(iid)
+
+
+def build_agility_plan(b, skills, bank):
+    """当前存档下 Agility Mark 的最快刷取路径与可选路径榜。"""
+    import agility_plan as agi
+
+    agi_xp, agi_level = skills.get("Agility", (0.0, 1))
+    tech_xp = agi.parse_techniques(b)
+    tech_levels = {k: agi.tech_level_for(v) for k, v in tech_xp.items()}
+    locations = {short(x["Id"]): x for x in agi.OBJ.get("AgilityLocation", [])}
+
+    all_rows = []
+    for course in agi.COURSES:
+        if agi.course_lock_reason(course, agi_level, False):
+            continue
+        loc = locations.get(course.get("_loc")) or {}
+        for pid in course["Paths"]:
+            path = agi.PATHS[short(pid)]
+            st = agi.mark_stats(path, tech_levels)
+            if st["marks_per_h"] <= 0:
+                continue
+            drops = []
+            for prod in path.get("RandomObstacleProducts") or []:
+                if short(prod.get("Item")) != "AgilityMark":
+                    continue
+                drops.append("%s × %g%%" % (
+                    format(float(prod.get("Quantity", 0)), "g"),
+                    float(prod.get("Chance", 0)) * 100))
+            all_rows.append({
+                "course": course.get("DisplayName") or course["Id"],
+                "course_id": course["Id"],
+                "path": path.get("DisplayName") or path["Id"],
+                "path_id": path["Id"],
+                "location": loc.get("DisplayName") or course.get("_loc") or "",
+                "marks_per_h": float(st["marks_per_h"]),
+                "marks_per_lap": float(st["marks_per_lap"]),
+                "drop_text": " / ".join(drops),
+                "lap_seconds": float(st["E"]),
+                "laps_per_h": float(st["laps_per_h"]),
+                "success": float(st["overall"]),
+                "xp_per_h": float(st["xph"]),
+            })
+
+    all_rows.sort(key=lambda r: (-r["marks_per_h"], r["course_id"], r["path_id"]))
+    for i, row in enumerate(all_rows, 1):
+        row["rank"] = i
+
+    techniques = []
+    for tid in agi.TECHNIQUES:
+        xp = float(tech_xp.get(tid, 0.0))
+        techniques.append({
+            "id": tid,
+            "name": (agi.TECHNIQUES[tid].get("DisplayName") or tid),
+            "level": agi.tech_level_for(xp),
+            "xp": xp,
+        })
+
+    return {
+        "error": None,
+        "start_xp": float(agi_xp),
+        "start_level": int(agi_level),
+        "marks_owned": int(bank.get("AgilityMark", 0)),
+        "best": all_rows[0] if all_rows else None,
+        "rows": all_rows[:12],
+        "eligible": len(all_rows),
+        "techniques": techniques,
+    }
 
 
 def xp_curve(n=100):
@@ -693,6 +759,16 @@ def main():
     except Exception as exc:
         crafting_plan_data["error"] = str(exc)
 
+    # ---- Agility Mark 刷取规划 ----
+    agility_plan_data = {
+        "error": None, "start_xp": 0.0, "start_level": 1, "marks_owned": 0,
+        "best": None, "rows": [], "eligible": 0, "techniques": [],
+    }
+    try:
+        agility_plan_data = build_agility_plan(b, skills, bank)
+    except Exception as exc:
+        agility_plan_data["error"] = str(exc)
+
     meta = {
         "save_name": header.get("name", "?"),
         "gp": int(header.get("gp", 0)),
@@ -712,6 +788,9 @@ def main():
         "crafting_level": crafting_plan_data["start_level"],
         "crafting_xp": crafting_plan_data["start_xp"],
         "crafting_target": 99,
+        "agility_level": agility_plan_data["start_level"],
+        "agility_xp": agility_plan_data["start_xp"],
+        "agility_best": (agility_plan_data["best"] or {}).get("path_id"),
     }
 
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
@@ -723,6 +802,7 @@ def main():
     curve_json = json.dumps(xp_curve(100))
     quests_json = json.dumps(quests, ensure_ascii=False).replace("</", "<\\/")
     crafting_json = json.dumps(crafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    agility_json = json.dumps(agility_plan_data, ensure_ascii=False).replace("</", "<\\/")
 
     html = (TEMPLATE.replace("__DATA__", data_json)
             .replace("__BANK__", bank_json)
@@ -732,6 +812,7 @@ def main():
             .replace("__CURVE__", curve_json)
             .replace("__QUESTS__", quests_json)
             .replace("__CRAFTING__", crafting_json)
+            .replace("__AGILITY__", agility_json)
             .replace("__META__", meta_json))
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -781,6 +862,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   .card .k { font-size: 12px; color: var(--muted); }
   .card .v { font-size: 20px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card .v.compact { font-size: 16px; }
   .card.warn .v { color: var(--warn); }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 18px; overflow: hidden; }
   .sec-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
@@ -896,6 +978,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .plan-table-wrap { overflow: auto; }
   .plan-note { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
     color: var(--muted); font-size: 12.5px; margin-top: 12px; }
+  .plan-pad { padding: 12px 16px; }
   @media (max-width: 820px) {
     .plan-layout { grid-template-columns: 1fr; }
     .plan-side { position: static; }
@@ -1012,6 +1095,10 @@ TEMPLATE = r"""<!DOCTYPE html>
           Crafting
           <small>当前 → 99</small>
         </button>
+        <button class="plan-entry" type="button" data-plan="agility">
+          Agility
+          <small>Agility Mark 最快路径</small>
+        </button>
       </aside>
       <div class="plan-content">
         <div id="plan-crafting" class="plan-pane active">
@@ -1098,6 +1185,54 @@ TEMPLATE = r"""<!DOCTYPE html>
           <div class="plan-note">
             规划口径：先按“材料获取 + 制作”计算综合最优路线，再检查现有库存能否让某配方超过综合最优；不会为了清空库存而优先做低效配方。
             材料按当前采集技能等级判断，使用基础动作时间，未计装备/药水/占星/精通加成；Farming/Ranching 按单个生产位估算。
+          </div>
+        </div>
+        <div id="plan-agility" class="plan-pane">
+          <div class="plan-title">
+            <h2>Agility · Agility Mark 最快路径</h2>
+            <span class="plan-hint" id="apLevelHint">—</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">最快路径</div><div class="v compact" id="apBest">—</div></div>
+            <div class="card"><div class="k">期望 Marks/h</div><div class="v" id="apMarksRate">—</div></div>
+            <div class="card"><div class="k">每圈期望 Marks</div><div class="v" id="apMarksLap">—</div></div>
+            <div class="card"><div class="k">期望单圈耗时</div><div class="v" id="apLapTime">—</div></div>
+            <div class="card"><div class="k">整圈完成率</div><div class="v" id="apSuccess">—</div></div>
+            <div class="card"><div class="k">当前 Agility Marks</div><div class="v" id="apOwned">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>当前可刷路径榜</h2>
+                <div class="sub">按期望 Agility Marks/h 降序；仅列当前 Agility 等级可进入的训练场路径。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="agilityMarkTable">
+                <thead><tr>
+                  <th>#</th><th>课程 / 路径</th><th class="num">期望 Marks/h</th><th class="num">每圈期望</th><th>单圈掉落</th><th class="num">期望单圈耗时</th><th class="num">整圈完成率</th><th class="num">Agility XP/h</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="agilityMarkFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>当前技术等级</h2>
+                <div class="sub">技术等级决定各障碍成功率；耗时与掉落均已按当前技术等级折算。</div>
+              </div>
+            </div>
+            <div class="plan-pad"><div class="chain" id="agilityTech"></div></div>
+          </section>
+
+          <div class="plan-note">
+            口径：Marks 在完成整条 path 时按“数量 × 概率”结算，失败重来的一圈不产出；期望 Marks/h = 每圈期望 × 完成圈数/h。
+            单圈耗时包含失败重来，完成率是当前技术等级下整条 path 的成功率。未计装备/药水/占星/宠物等全局加成；
+            Arena、Unique Trails、Night Sprints、任务地点等特殊地点需要额外条件，未计入当前榜单。
           </div>
         </div>
       </div>
@@ -1197,6 +1332,7 @@ const BANK_ITEMS = __BANKITEMS__;
 const XP_CURVE = __CURVE__;
 const QUESTS = __QUESTS__;
 const CRAFTING_PLAN = __CRAFTING__;
+const AGILITY_PLAN = __AGILITY__;
 const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
 const TAB_KEY = "melvor2helper_tab";
 const SHOP_CAT_KEY = "melvor2helper_shop_cat";
@@ -1598,6 +1734,50 @@ function renderCraftingPlan() {
   $("#craftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
 }
 
+function renderAgilityPlan() {
+  const p = AGILITY_PLAN || {};
+  const best = p.best || null;
+  $("#apLevelHint").textContent = `当前 Agility Lv ${p.start_level || "—"} · 仅统计当前可进入的训练场路径`;
+  $("#apOwned").textContent = fmt(p.marks_owned || 0);
+
+  const tech = p.techniques || [];
+  $("#agilityTech").innerHTML = tech.length
+    ? tech.map(t => `<span class="pill">${esc(t.name)} Lv ${t.level}</span>`).join("")
+    : '<span class="muted">—</span>';
+
+  const tbody = $("#agilityMarkTable tbody");
+  if (p.error || !best) {
+    const msg = p.error
+      ? `Agility 计算失败：${esc(p.error)}`
+      : "当前没有可统计的 Agility Mark 路径。";
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">${msg}</td></tr>`;
+    for (const id of ["#apBest", "#apMarksRate", "#apMarksLap", "#apLapTime", "#apSuccess"]) {
+      $(id).textContent = "—";
+    }
+    $("#agilityMarkFoot").textContent = "请检查 agility_plan.py 与存档。";
+    return;
+  }
+
+  $("#apBest").textContent = `${best.course} · ${best.path}`;
+  $("#apMarksRate").textContent = fmt(Number(best.marks_per_h.toFixed(1)));
+  $("#apMarksLap").textContent = Number(best.marks_per_lap).toFixed(2);
+  $("#apLapTime").textContent = fmtDur(Number(best.lap_seconds));
+  $("#apSuccess").textContent = `${(Number(best.success) * 100).toFixed(1)}%`;
+
+  const rows = p.rows || [];
+  tbody.innerHTML = rows.length ? rows.map(r => `<tr>
+    <td class="num">${r.rank}</td>
+    <td class="name">${esc(r.course)} · ${esc(r.path)}<div class="meta">${esc(r.location)} · ${esc(r.path_id)}</div></td>
+    <td class="num"><b>${fmt(Number(r.marks_per_h.toFixed(1)))}</b></td>
+    <td class="num">${Number(r.marks_per_lap).toFixed(2)}</td>
+    <td>${esc(r.drop_text || "—")}</td>
+    <td class="num">${fmtDur(Number(r.lap_seconds))}</td>
+    <td class="num">${(Number(r.success) * 100).toFixed(1)}%</td>
+    <td class="num">${fmt(Math.round(Number(r.xp_per_h || 0)))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">暂无当前可统计的路径。</td></tr>';
+  $("#agilityMarkFoot").textContent = `显示前 ${rows.length} / ${p.eligible || 0} 条当前可用路径；期望值按当前技术等级、忽略全局加成。`;
+}
+
 $("#appVersion").textContent = "v" + META.version;
 $("#saveName").textContent = META.save_name;
 $("#filter").value = "missing";
@@ -1605,6 +1785,7 @@ $("#questFilter").value = "current";
 renderOverview();
 renderQuests();
 renderCraftingPlan();
+renderAgilityPlan();
 buildBankTagFilter();
 renderBank();
 buildCategoryFilter();
