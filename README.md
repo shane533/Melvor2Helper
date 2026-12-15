@@ -40,6 +40,7 @@
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
 | `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排 |
 | `runecrafting_plan.py` / `runecrafting_plan.md` | **Runecrafting 升级路线**：`Steps × BaseInterval` 的 XP/秒、按库存贪心排路线、材料瓶颈与自给自足方案 |
+| `astrology_plan.py` / `astrology_plan.md` | **Astrology 星座点满时间**：knowledge 阈值、每节点 +2% 加速、各星座剩余耗时与顺序规划 |
 | `smithing_plan.py` / `smithing_plan.md` | **Smithing 升级路线**：Steps/熔炼、Skip/Preservation/Doubling、按库存/矿石自动排 |
 | `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h；自动排除任务区域/非固定区域怪 |
 | `mq16_17_plan.md` | **MQ16/MQ17 全流程计划**：Farming 63、Smithing/Crafting 65、材料预留、GreenDragonhide 获取修正、MQ17 战斗安全挂机（逐击判据、Rune/Dragon 档位、装备与训练路径），以及战斗掉落推荐（固定区域特殊装备） |
@@ -61,6 +62,7 @@ python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 
 python3 -I cooking_plan.py --bin save_decoded.bin # Cooking：按当前库存/装备排路线
 python3 -I agility_plan.py --bin save_decoded.bin # Agility：当前最优 path + 64→99 路线
 python3 -I runecrafting_plan.py --bin save_decoded.bin # Runecrafting：配方 XP/h + 库存路线
+python3 -I astrology_plan.py --bin save_decoded.bin    # Astrology：各星座点满耗时
 python3 -I smithing_plan.py --bin save_decoded.bin # Smithing：按当前库存/矿石排路线
 ```
 
