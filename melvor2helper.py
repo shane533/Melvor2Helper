@@ -16,7 +16,7 @@ import re
 import struct
 import sys
 
-VERSION = "1.3.0"
+VERSION = "1.6.2"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "MelvorBase.json")
@@ -655,11 +655,49 @@ def main():
     quest_completed = sum(1 for q in quests if q["status"] == "completed")
     quest_current = next((q for q in quests if q["status"] == "current"), None)
 
+    # ---- Crafting 升级规划（先综合最优，再评估库存加速） ----
+    crafting_plan_data = {"error": None, "stages": [], "boost": [], "start_xp": 0,
+                          "start_level": 1, "target": 99, "gain": 0, "sec": 0,
+                          "reached": 1}
+    try:
+        import crafting_plan as cp
+        import crafting_integrated as ci
+        crecs, citems = cp.load_recipes()
+        cbank = cp.parse_bank(b, citems)
+        cskills = cp.parse_skills(b)
+        cxp = cskills.get("Crafting", 0.0)
+        start_level = cp.level_for(cxp)
+        astral_unlocked = b.find(b"MelvorBase:HydenMajor2") >= 0
+        world = ci.load_world()
+        mat_times, mat_desc, levels, sources = ci.build_material_times(
+            world, cskills, craft_level=start_level, with_astral=astral_unlocked)
+        rates, best_names = ci.integrated_rates(
+            crecs, mat_times, start_level, 99, with_astral=astral_unlocked)
+        plan = ci.make_integrated_plan(
+            crecs, cbank, cxp, 99, mat_times, start_level=start_level,
+            with_astral=astral_unlocked)
+        boost = ci.inventory_boost_opportunities(
+            crecs, cbank, mat_times, rates, start_level,
+            with_astral=astral_unlocked)
+        crafting_plan_data.update({
+            "start_xp": float(cxp),
+            "start_level": start_level,
+            "target": 99,
+            "gain": float(plan["gain"]),
+            "sec": float(plan["seconds"]),
+            "reached": plan["reached"],
+            "stages": plan["stages"],
+            "boost": boost[:20],
+            "best_by_level": {str(k): v for k, v in rates.items()},
+        })
+    except Exception as exc:
+        crafting_plan_data["error"] = str(exc)
+
     meta = {
         "save_name": header.get("name", "?"),
         "gp": int(header.get("gp", 0)),
         "slayer": int(header.get("slayer_coins", 0)),
-        "generated": "2026-12-14",
+        "generated": "2026-12-15",
         "version": VERSION,
         "total": len(rows),
         "purchased": sum(1 for r in rows if r["purchased"]),
@@ -671,6 +709,9 @@ def main():
         "quest_completed": quest_completed,
         "quest_current": quest_current["id"] if quest_current else None,
         "quest_current_name": quest_current["name"] if quest_current else None,
+        "crafting_level": crafting_plan_data["start_level"],
+        "crafting_xp": crafting_plan_data["start_xp"],
+        "crafting_target": 99,
     }
 
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
@@ -681,6 +722,7 @@ def main():
     bankitems_json = json.dumps(bank_items, ensure_ascii=False).replace("</", "<\\/")
     curve_json = json.dumps(xp_curve(100))
     quests_json = json.dumps(quests, ensure_ascii=False).replace("</", "<\\/")
+    crafting_json = json.dumps(crafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
 
     html = (TEMPLATE.replace("__DATA__", data_json)
             .replace("__BANK__", bank_json)
@@ -689,6 +731,7 @@ def main():
             .replace("__BANKITEMS__", bankitems_json)
             .replace("__CURVE__", curve_json)
             .replace("__QUESTS__", quests_json)
+            .replace("__CRAFTING__", crafting_json)
             .replace("__META__", meta_json))
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -837,6 +880,26 @@ TEMPLATE = r"""<!DOCTYPE html>
   .qmats .lbl { color: var(--muted); margin-right: 5px; }
   .qmat { display: inline-block; margin: 1px 4px 1px 0; white-space: nowrap; }
   .qmsrc { color: #9ca3af; font-size: 11px; }
+  .plan-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .plan-side { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; position: sticky; top: 12px; }
+  .plan-side-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 6px 9px; }
+  .plan-entry { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 8px;
+    padding: 9px 10px; font-weight: 600; color: #4b5563; }
+  .plan-entry:hover { background: #f3f4f6; }
+  .plan-entry.active { background: var(--accent-soft); color: var(--accent); }
+  .plan-entry small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .plan-pane { display: none; }
+  .plan-pane.active { display: block; }
+  .plan-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
+  .plan-title h2 { margin: 0; font-size: 19px; }
+  .plan-hint { color: var(--muted); font-size: 12.5px; }
+  .plan-table-wrap { overflow: auto; }
+  .plan-note { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+    color: var(--muted); font-size: 12.5px; margin-top: 12px; }
+  @media (max-width: 820px) {
+    .plan-layout { grid-template-columns: 1fr; }
+    .plan-side { position: static; }
+  }
 </style>
 </head>
 <body>
@@ -844,7 +907,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <header class="top">
     <div>
       <h1>Melvor2Helper <span class="version" id="appVersion"></span></h1>
-      <div class="sub">存档：<span id="saveName"></span> · 技能/背包 · 主线任务 · Shop 升级</div>
+      <div class="sub">存档：<span id="saveName"></span> · 技能/背包 · 主线任务 · 升级规划 · Shop 升级</div>
     </div>
     <div class="flexline">
       <button id="updateBtn" type="button">更新存档信息</button>
@@ -854,6 +917,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <nav class="tabs">
     <button class="tab-btn active" type="button" data-tab="overview">技能与背包</button>
     <button class="tab-btn" type="button" data-tab="quests">主线任务</button>
+    <button class="tab-btn" type="button" data-tab="planning">升级规划</button>
     <button class="tab-btn" type="button" data-tab="shop">Shop 升级</button>
   </nav>
 
@@ -938,6 +1002,106 @@ TEMPLATE = r"""<!DOCTYPE html>
       <div id="questList" class="quest-list"></div>
       <div class="foot" id="questFoot"></div>
     </section>
+  </div>
+
+  <div id="tab-planning" class="tab-panel">
+    <div class="plan-layout">
+      <aside class="plan-side">
+        <div class="plan-side-title">升级规划</div>
+        <button class="plan-entry active" type="button" data-plan="crafting">
+          Crafting
+          <small>当前 → 99</small>
+        </button>
+      </aside>
+      <div class="plan-content">
+        <div id="plan-crafting" class="plan-pane active">
+          <div class="plan-title">
+            <h2>Crafting 升级规划</h2>
+            <span class="plan-hint">按当前存档库存规划；库存用尽后参考下方可持续阶段。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="cpLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="cpXp">—</div></div>
+            <div class="card"><div class="k">距 99 级</div><div class="v" id="cpRemain">—</div></div>
+            <div class="card"><div class="k">综合路线 XP</div><div class="v" id="cpBurst">—</div></div>
+            <div class="card"><div class="k">综合路线耗时</div><div class="v" id="cpBurstTime">—</div></div>
+            <div class="card"><div class="k">综合路线到达</div><div class="v" id="cpReached">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>综合最优路线（计入材料获取）</h2>
+                <div class="sub">按当前存档采集技能等级与基础动作时间估算；基础 XP/h 只算制作，综合 XP/h 含材料准备。两者差距就是库存可抵消的空间。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="craftingBestTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">次数</th><th class="num">基础 XP/h</th><th class="num">材料准备时长</th><th class="num">综合 XP/h</th><th class="num">XP 合计</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="craftingBestFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>库存加速评估</h2>
+                <div class="sub">只列出“直接用现有库存做”时单次 XP/h 高于综合最优的配方；不为了清库存而做低效项。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="craftingBoostTable">
+                <thead><tr>
+                  <th>解锁等级</th><th>配方</th><th class="num">库存可做</th><th class="num">库存 XP/h</th><th class="num">综合 XP/h</th><th class="num">预计省时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="craftingBoostFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>候选配方参考</h2>
+                <div class="sub">按等级解锁列出常见配方；仅作对照，不代替上方综合最优路线。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table>
+                <thead><tr>
+                  <th>等级段</th><th>推荐配方</th><th>单次 XP / 耗时</th><th class="num">制作 XP/h</th><th>材料 / 来源</th>
+                </tr></thead>
+                <tbody>
+                  <tr><td>65–73</td><td><b>BasicLargeBirdNet</b>（53）</td><td>55 / 2s</td><td class="num">99,000</td><td>MahoganyLog（WC 55）、RuniteBar（Smithing 55）、String / Rope（Crafting）；当前库存可先做一批</td></tr>
+                  <tr><td>65–73</td><td><b>ElkLeather → HardElkLeather</b>（55–73）</td><td>42–336 / 2–18s</td><td class="num">55k–75.6k</td><td>Cowhide + ElkHide（Hunting WildElk 47 / Ranching）；ElkLeather 为 75.6k/h</td></tr>
+                  <tr><td>73–75</td><td><b>ReinforcedLargeBirdNet</b>（73）</td><td>118 / 4s</td><td class="num">106,200</td><td>MagicLog（WC 75）、ReinforcedString（Crafting 44）、Rope（Crafting 23）、DawnsteelBar（Smithing 70）</td></tr>
+                  <tr><td>75–86</td><td><b>SilverBlackOpalAmulet / Ring</b>（75，库存过渡）</td><td>288 / 267 / 12s</td><td class="num">86.4k / 80.1k</td><td>SilverBar（Smithing 18）、BlackOpal（Mining / Thieving）</td></tr>
+                  <tr><td>75–86</td><td><b>GoldBlackOpalAmulet / Ring</b>（86）</td><td>358 / 333 / 14s</td><td class="num">92.1k / 85.6k</td><td>GoldBar（Smithing 38）、BlackOpal（Mining / Thieving）</td></tr>
+                  <tr><td>84–86</td><td><b>BlackSpiritBox</b>（84）</td><td>201 / 4s</td><td class="num">180,900</td><td>BlackOpal、HardOakLog（WC 85）、AstralRune ×15（Runecrafting）</td></tr>
+                  <tr><td>85–95</td><td><b>CaribouLeather</b>（85）→ Caribou 装备</td><td>151 / 2s</td><td class="num">271,800</td><td>Cowhide + CaribouHide ×3（Ranching Caribou 80）；装备 85–95 约 47.6k–78.3k/h</td></tr>
+                  <tr><td>85–95</td><td><b>StuddedElkLeatherBody</b>（85）</td><td>624 / 22s</td><td class="num">102,109</td><td>ElkLeather ×5 + AdamantiteBar ×4（Smithing 45）</td></tr>
+                  <tr><td>90–99</td><td><b>Basic / Reinforced / Fortified ToragTrap</b>（90 / 94 / 97）</td><td>267 / 298 / 373 / 2s</td><td class="num">480.6k / 536.4k / 671.4k</td><td>BloodhawkSpike（Hunting BloodHawk 78）、MagicLog / RedwoodLog、AmbervineLeaf / Duskleaf、RuniteBar / DawnsteelBar / DragoniteBar、String / Rope / FortifiedString</td></tr>
+                  <tr><td>90–99</td><td><b>ToragLeather</b>（90）</td><td>160 / 2s</td><td class="num">288,000</td><td>Cowhide + ToragHide ×3（Hunting BelraTorag 90）</td></tr>
+                  <tr><td>92–99</td><td><b>SandWurmLeather</b>（92）</td><td>295 / 2s</td><td class="num">531,000</td><td>Cowhide + SandWurmHide ×3（WurmHunt 副本奖励）</td></tr>
+                  <tr><td>92–99</td><td><b>StormLynxLeather</b>（92）</td><td>199 / 2s</td><td class="num">358,200</td><td>Cowhide + StormLynxHide ×3（StormLynx 怪物掉落）</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="foot">“制作 XP/h”只按配方耗时计算；采集/狩猎/副本时间另计。75–86 BlackOpal 首饰是库存过渡，不是相对 73–75 的速率升级；材料充足时 ReinforcedLargeBirdNet（106.2k/h）更快。</div>
+          </section>
+
+          <div class="plan-note">
+            规划口径：先按“材料获取 + 制作”计算综合最优路线，再检查现有库存能否让某配方超过综合最优；不会为了清空库存而优先做低效配方。
+            材料按当前采集技能等级判断，使用基础动作时间，未计装备/药水/占星/精通加成；Farming/Ranching 按单个生产位估算。
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-shop" class="tab-panel">
@@ -1032,6 +1196,7 @@ const SKILLS = __SKILLS__;
 const BANK_ITEMS = __BANKITEMS__;
 const XP_CURVE = __CURVE__;
 const QUESTS = __QUESTS__;
+const CRAFTING_PLAN = __CRAFTING__;
 const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
 const TAB_KEY = "melvor2helper_tab";
 const SHOP_CAT_KEY = "melvor2helper_shop_cat";
@@ -1224,7 +1389,7 @@ function buildCategoryFilter() {
 
 
 function activateTab(name) {
-  const valid = ["overview", "quests", "shop"].includes(name) ? name : "overview";
+  const valid = ["overview", "quests", "planning", "shop"].includes(name) ? name : "overview";
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === valid));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + valid));
   try { localStorage.setItem(TAB_KEY, valid); } catch (e) {}
@@ -1383,12 +1548,63 @@ function renderQuests() {
   $("#questFoot").textContent = `显示 ${fmt(rows.length)} / ${fmt(total)} 个主线任务`;
 }
 
+function fmtDur(sec) {
+  if (sec < 60) return `${sec.toFixed(0)} 秒`;
+  if (sec < 3600) return `${(sec / 60).toFixed(1)} 分`;
+  return `${(sec / 3600).toFixed(2)} 小时`;
+}
+
+function renderCraftingPlan() {
+  const p = CRAFTING_PLAN || {};
+  const startXp = Number(p.start_xp || 0);
+  const targetXp = Number(XP_CURVE[98] || 0);
+  const remain = Math.max(0, targetXp - startXp);
+  $("#cpLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#cpXp").textContent = fmt(Math.floor(startXp));
+  $("#cpRemain").textContent = fmt(Math.ceil(remain));
+  $("#cpBurst").textContent = fmt(Math.floor(p.gain || 0));
+  $("#cpBurstTime").textContent = fmtDur(Number(p.sec || 0));
+  $("#cpReached").textContent = `Lv ${p.reached || "—"}`;
+
+  const tbody = $("#craftingBestTable tbody");
+  if (p.error) {
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">Crafting 综合规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#craftingBestFoot").textContent = "请检查 crafting_integrated.py 与存档。";
+    return;
+  }
+  const stages = p.stages || [];
+  tbody.innerHTML = stages.length ? stages.map(st => `<tr>
+    <td>${st.from}–${st.to}</td>
+    <td class="name">${esc(st.name)}</td>
+    <td class="num">${fmt(st.times)}</td>
+    <td class="num">${fmt(Math.round((st.base_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(st.material_time || 0))}</td>
+    <td class="num">${fmt(Math.round((st.rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.floor(st.xp || 0))}</td>
+    <td class="num">${fmtDur(Number(st.seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前采集等级下没有可计算综合路线的 Crafting 配方。</td></tr>';
+  const left = Math.max(0, targetXp - (startXp + Number(p.gain || 0)));
+  $("#craftingBestFoot").textContent = `综合路线：${fmt(Math.floor(p.gain || 0))} XP / ${fmtDur(Number(p.sec || 0))} → Lv ${p.reached || "—"}；距 99 级还差 ${fmt(Math.ceil(left))} XP。基础 XP/h 与综合 XP/h 的差距来自材料准备；库存可抵消对应材料时间。`;
+
+  const boost = p.boost || [];
+  $("#craftingBoostTable tbody").innerHTML = boost.length ? boost.map(b => `<tr>
+    <td>Lv ${b.level}</td>
+    <td class="name">${esc(b.name)}</td>
+    <td class="num">${fmt(b.batch)}</td>
+    <td class="num">${fmt(Math.round((b.stock_rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.round((b.integrated_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(b.saving || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的配方。</td></tr>';
+  $("#craftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
+}
+
 $("#appVersion").textContent = "v" + META.version;
 $("#saveName").textContent = META.save_name;
 $("#filter").value = "missing";
 $("#questFilter").value = "current";
 renderOverview();
 renderQuests();
+renderCraftingPlan();
 buildBankTagFilter();
 renderBank();
 buildCategoryFilter();
@@ -1428,6 +1644,10 @@ $("#bankSort").addEventListener("change", renderBank);
 $("#bankTag").addEventListener("change", renderBank);
 $("#questSearch").addEventListener("input", renderQuests);
 $("#questFilter").addEventListener("change", renderQuests);
+document.querySelectorAll(".plan-entry").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".plan-entry").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll(".plan-pane").forEach(p => p.classList.toggle("active", p.id === "plan-" + b.dataset.plan));
+}));
 document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => activateTab(b.dataset.tab)));
 activateTab(localStorage.getItem(TAB_KEY) || "overview");
 </script>

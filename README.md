@@ -30,11 +30,11 @@
 | `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 升级规划 + Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
-| `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排 |
+| `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排；规划覆盖 65→99 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
@@ -56,7 +56,7 @@ python3 -I melvor2helper.py               # 生成 Melvor2Helper 交互页面
 python3 -I melvor2helper_server.py --open # 启动本地服务器并打开 Melvor2Helper
 python3 -I beastcrafting_plan.py --bin save_decoded.bin --target 60  # Beastcrafting：当前存档 → 60
 python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
-python3 -I crafting_plan.py --target 60    # Crafting：按当前库存排 60 级
+python3 -I crafting_plan.py --target 99    # Crafting：按当前库存排 99 级
 python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 74→99
 python3 -I cooking_plan.py --bin save_decoded.bin # Cooking：按当前库存/装备排路线
 python3 -I agility_plan.py --bin save_decoded.bin # Agility：当前最优 path + 64→99 路线
@@ -67,7 +67,7 @@ python3 -I smithing_plan.py --bin save_decoded.bin # Smithing：按当前库存/
 ```powershell
 # Windows：解压最新存档并规划
 .\decode_save_win.ps1
-python -I crafting_plan.py --target 60
+python -I crafting_plan.py --target 99
 ```
 
 ## 三、经验曲线与通用机制
@@ -586,7 +586,7 @@ Crafting **221,419 XP / 57 级** → 60 级还差 52,321：
 
 ```powershell
 .\decode_save_win.ps1            # %APPDATA%\...\saves\save_*.sav → save_decoded.bin
-python -I crafting_plan.py --target 60
+python -I crafting_plan.py --target 99
 python -I crafting_plan.py --bank
 python -I crafting_plan.py --items Leather,RuniteBar,ElkHide
 python -I crafting_plan.py --csv crafting_recipes.csv
