@@ -30,7 +30,7 @@
 | `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 升级规划（Crafting / Agility Mark 最快路径）+ Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting） + Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |

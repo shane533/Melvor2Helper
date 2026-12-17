@@ -18,15 +18,15 @@ Melvor 2 的 Runecrafting 用的是通用 `ArtisanRecipe`：
 如果装备配方的符文全靠自己搓，等效 XP/h 会掉到 10k 左右（示例：ElementalWizardHat 224 个符文 → 448s/672 XP + 24s/599 XP ≈ **9.7k/h**），
 不如直接搓 Death 符文（14.4k/h）。**装备配方要值，符文必须来自战斗掉落/囤积。**
 
-## 二、当前状态（2026-12-10 23:02）
+## 二、当前状态（2026-12-16）
 
 | 项目 | 数值 |
 |---|---|
-| Runecrafting | **60 级 / 274,630 XP**（距 61 级 27,655；距 99 级 12,759,796） |
-| 当前动作 | Runecrafting / **Body Rune** |
-| 关键库存 | RuneEssence **75,198**、PureEssence 419、UnpoweredOrb **82**、Silk 1,359、Wool 2,886、Nightreed 4,516、MoltenGlass 143、Stardust 1,025 |
-| 符文库存 | Air 16,936 / Water 5,988 / Earth 5,987 / Fire 4,561 / Mind 1,400 / Chaos 2,184 / Body 288 / **Death 21,477** / Astral 329 / **Blood 0**／Soul 0／Decay 0 |
-| 其他 | Yew 2,429 / Teak 5,306 / Willow 866、MeteoriteBar 22、HardOakLog **0** |
+| Runecrafting | **61 级 / 313,720 XP**（距 99 级约 12.72M） |
+| 当前动作 | 以最新存档为准 |
+| 关键库存 | 以 Melvor2Helper「升级规划 → Runecrafting」实时读取为准 |
+
+> Melvor2Helper 页面使用与 Crafting 相同的综合规划口径：先按材料获取 + 制作时间计算无库存综合最优，再评估现有库存加速；不再默认清空库存优先。
 
 ## 三、配方 XP/h（前 12，按 XP/小时）
 

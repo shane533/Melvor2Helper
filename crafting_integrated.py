@@ -58,7 +58,7 @@ def hunt_time(animal):
     return 1.75 * 4 + (steps + (EA - 1) * animal["BaseMinTrackingSteps"]) * tr + EA * tp
 
 
-def build_material_times(objs, skill_xp, craft_level=None, with_astral=False):
+def build_material_times(objs, skill_xp, craft_level=None, with_astral=False, skip_extra_reqs=False):
     """返回 item -> (秒/个, 描述) 和一份未解析来源计数。"""
     levels = {k: cp.level_for(v) for k, v in skill_xp.items()}
     if craft_level is not None:
@@ -72,9 +72,13 @@ def build_material_times(objs, skill_xp, craft_level=None, with_astral=False):
 
     # Artisan recipes (Smithing / Crafting / Fletching / Runecrafting / ...)
     for r in objs.get("ArtisanRecipe", []):
-        if not with_astral and r["Id"].startswith("Astral"):
+        cat = _short(r.get("Category"))
+        if not with_astral and cat == "AstralJewellery":
             # Astral Jewellery 需要 Astrology Hyden Major2，数据里没有 Level 门槛；
             # 未解锁时排除，已解锁时允许作为配方/来源。
+            continue
+        if skip_extra_reqs and any(_short(q.get("Type")) != "Level"
+                                   for q in r.get("Requirements") or []):
             continue
         sk, lv = _level_req(r)
         if sk is None:
@@ -218,8 +222,6 @@ def integrated_rates(recs, material_times, start_level, target, with_astral=Fals
     for lv in range(start_level, target + 1):
         best = (0.0, None)
         for name, r in recs.items():
-            if not with_astral and name.startswith("Astral"):
-                continue
             if r["level"] > lv:
                 continue
             t = r["seconds"]
@@ -251,8 +253,6 @@ def make_integrated_plan(recs, bank, cur_xp, target, material_times, start_level
     while xp < cp.CURVE[target - 1] - 1e-9:
         candidates = []
         for name, r in recs.items():
-            if not with_astral and name.startswith("Astral"):
-                continue
             if r["level"] > level:
                 continue
             t = r["seconds"]
@@ -301,8 +301,6 @@ def inventory_boost_opportunities(recs, bank, material_times, integrated_by_leve
     """找出“直接用现有库存做”时，单次综合 XP/h 高于综合最优的配方。"""
     out = []
     for name, r in recs.items():
-        if not with_astral and name.startswith("Astral"):
-            continue
         if r["level"] > 99:
             continue
         batch = 10 ** 12

@@ -36,13 +36,13 @@ Melvor 2 的 Agility 不是「10 格障碍赛道」，而是 **course → path �
   → **XP/小时 = BaseExperience / E × 3600**。成功率的乘积才是有效产出：一条成功率 85% 的 8 障碍 path，
   实际每小时只跑出理论值的 ~85%（失败即从头再来）。
 
-## 二、当前存档状态（2026-12-09 22:28）
+## 二、当前存档状态（2026-12-16）
 
 | 项目 | 数值 |
 |---|---|
-| Agility | **64 级 / 435,920 XP**（距 65 级 13,505；距 99 级约 12.60M） |
-| 当前动作 | Agility / **Evade 3** |
-| 技术等级 | Climbing **28**、Jumping **23**、Evading **22**、Balancing **20**、Rappelling **1** |
+| Agility | **77 级 / 1,553,436 XP**（距 99 级约 11.48M） |
+| 当前动作 | 以最新存档为准 |
+| 技术等级 | 以 Melvor2Helper「升级规划 → Agility」实时读取为准 |
 
 技术等级是隐藏门槛：obstacle difficulty ≤ 对应 technique 等级时成功率为 100%，否则按 `0.95^(d/2)` 掉。
 Jumping / Rappelling 等级低，是后面高级 path 的主要短板。
@@ -112,7 +112,25 @@ Balance 1 单圈只 12s、100% 成功，但 XP/圈太低；Climb 5 虽然 100% �
 * 技术等级上限 40：高难度 course（Climb 7、Arena 4、Midnight Escape 的 difficulty 41）在 40 级时
   仍有 2~24% 失败率，不是「练满就 100%」。
 
-## 七、复现
+## 七、Agility Mark 刷取规划
+
+Melvor2Helper 的「升级规划 → Agility」现在有两个子规划：
+
+1. **快速升级**：以 Agility 升级速度为目标，计算当前 → 99 最优 path 路线。
+2. **Agility Mark 刷取**：以期望 Agility Marks/h 为目标，列出当前可进入训练场的路径榜。
+
+Agility Mark 口径：
+
+- 完成整条 path 时结算：`每圈期望 Marks = Σ(数量 × 概率)`。
+- 失败重来的一圈不产出；`期望 Marks/h = 每圈期望 × 完成圈数/h`。
+- 榜单包含：期望 Marks/h、每圈期望、单圈掉落、单圈耗时、整圈完成率、Agility XP/h。
+- 只统计当前 Agility 等级可进入的训练场路径；Arena / Unique Trails / Night Sprints / 任务地点默认未计入。
+- 商店、占星、宠物等全局加成未计入。
+
+脚本中对应 `agility_plan.path_mark_products()` / `agility_plan.mark_stats()`，
+页面由 `melvor2helper.py::build_agility_plan()` 生成。
+
+## 八、复现
 
 ```powershell
 .\decode_save_win.ps1                      # 解出最新 save_decoded.bin

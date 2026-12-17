@@ -168,7 +168,28 @@ def build_agility_plan(b, skills, bank):
             "name": (agi.TECHNIQUES[tid].get("DisplayName") or tid),
             "level": agi.tech_level_for(xp),
             "xp": xp,
+            "cap": agi.TECH_CAP,
         })
+
+    # 快速升级路线（与技术等级成长一起模拟；传副本避免 plan_route 改动 Mark 技术数据）
+    level_pick = agi.best_path(agi_level, tech_levels, False)
+    level_current = None
+    if level_pick:
+        c, p, st = level_pick
+        level_current = {
+            "course": c["Id"], "path": p["Id"],
+            "xph": float(st["xph"]), "success": float(st["overall"]),
+            "lap": float(st["E"]), "lap_xp": int(p["BaseExperience"]),
+        }
+    lv_segments, lv_hours, lv_end_level, lv_end_tech = agi.plan_route(
+        agi_xp, dict(tech_xp), 99, False)
+    level_segments = [{
+        "start": s["start"], "end": s["end"],
+        "course": s["course"]["Id"], "path": s["path"]["Id"],
+        "xph": float(s["stats"]["xph"]), "xp": float(s["xp"]),
+        "hours": float(s["hours"]), "success": float(s["stats"]["overall"]),
+        "lap": float(s["stats"]["E"]), "lap_xp": int(s["path"]["BaseExperience"]),
+    } for s in lv_segments]
 
     return {
         "error": None,
@@ -179,6 +200,13 @@ def build_agility_plan(b, skills, bank):
         "rows": all_rows[:12],
         "eligible": len(all_rows),
         "techniques": techniques,
+        "level": {
+            "current": level_current,
+            "segments": level_segments,
+            "hours": float(lv_hours),
+            "end_level": int(lv_end_level),
+            "end_tech": [{"name": t, "level": lv_end_tech.get(t, 1)} for t in agi.TECHNIQUES],
+        },
     }
 
 
@@ -734,6 +762,8 @@ def main():
         cxp = cskills.get("Crafting", 0.0)
         start_level = cp.level_for(cxp)
         astral_unlocked = b.find(b"MelvorBase:HydenMajor2") >= 0
+        if not astral_unlocked:
+            crecs = {k: v for k, v in crecs.items() if not k.startswith("Astral")}
         world = ci.load_world()
         mat_times, mat_desc, levels, sources = ci.build_material_times(
             world, cskills, craft_level=start_level, with_astral=astral_unlocked)
@@ -769,11 +799,54 @@ def main():
     except Exception as exc:
         agility_plan_data["error"] = str(exc)
 
+    # ---- Runecrafting 升级规划（综合最优优先，不默认清库存） ----
+    runecrafting_plan_data = {
+        "error": None, "stages": [], "boost": [], "start_xp": 0.0,
+        "start_level": 1, "target": 99, "gain": 0.0, "sec": 0.0,
+        "reached": 1,
+    }
+    try:
+        import runecrafting_plan as rp
+        import crafting_plan as cp
+        import crafting_integrated as ci
+        rc_xp, rc_level = skills.get("Runecrafting", (0.0, 1))
+        skill_xp = {k: v[0] for k, v in skills.items()}
+        astral_unlocked = b.find(b"MelvorBase:HydenMajor2") >= 0
+        world = ci.load_world()
+        mat_times, mat_desc, levels, sources = ci.build_material_times(
+            world, skill_xp, craft_level=cp.level_for(skill_xp.get("Crafting", 0.0)),
+            with_astral=astral_unlocked, skip_extra_reqs=True)
+        rc_recs = {}
+        for r in rp.RECIPES:
+            if r["gates"]:
+                continue
+            rc_recs[r["id"]] = {
+                "level": r["lv"], "xp": r["xp"], "seconds": r["secs"],
+                "ing": r["ings"], "gates": r["gates"],
+            }
+        rates, _best = ci.integrated_rates(rc_recs, mat_times, rc_level, 99, with_astral=True)
+        plan = ci.make_integrated_plan(
+            rc_recs, bank, rc_xp, 99, mat_times, start_level=rc_level, with_astral=True)
+        boost = ci.inventory_boost_opportunities(
+            rc_recs, bank, mat_times, rates, rc_level, with_astral=True)
+        runecrafting_plan_data.update({
+            "start_xp": float(rc_xp),
+            "start_level": int(rc_level),
+            "target": 99,
+            "gain": float(plan["gain"]),
+            "sec": float(plan["seconds"]),
+            "reached": plan["reached"],
+            "stages": plan["stages"],
+            "boost": boost[:20],
+        })
+    except Exception as exc:
+        runecrafting_plan_data["error"] = str(exc)
+
     meta = {
         "save_name": header.get("name", "?"),
         "gp": int(header.get("gp", 0)),
         "slayer": int(header.get("slayer_coins", 0)),
-        "generated": "2026-12-15",
+        "generated": "2026-12-16",
         "version": VERSION,
         "total": len(rows),
         "purchased": sum(1 for r in rows if r["purchased"]),
@@ -791,6 +864,8 @@ def main():
         "agility_level": agility_plan_data["start_level"],
         "agility_xp": agility_plan_data["start_xp"],
         "agility_best": (agility_plan_data["best"] or {}).get("path_id"),
+        "runecrafting_level": runecrafting_plan_data["start_level"],
+        "runecrafting_xp": runecrafting_plan_data["start_xp"],
     }
 
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
@@ -803,6 +878,7 @@ def main():
     quests_json = json.dumps(quests, ensure_ascii=False).replace("</", "<\\/")
     crafting_json = json.dumps(crafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
     agility_json = json.dumps(agility_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    runecrafting_json = json.dumps(runecrafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
 
     html = (TEMPLATE.replace("__DATA__", data_json)
             .replace("__BANK__", bank_json)
@@ -813,6 +889,7 @@ def main():
             .replace("__QUESTS__", quests_json)
             .replace("__CRAFTING__", crafting_json)
             .replace("__AGILITY__", agility_json)
+            .replace("__RUNECRAFTING__", runecrafting_json)
             .replace("__META__", meta_json))
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -972,6 +1049,11 @@ TEMPLATE = r"""<!DOCTYPE html>
   .plan-entry small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; margin-top: 2px; }
   .plan-pane { display: none; }
   .plan-pane.active { display: block; }
+  .plan-subtabs { display: flex; gap: 6px; margin: 0 0 12px; flex-wrap: wrap; }
+  .plan-subtab { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 11px; font-weight: 600; color: #4b5563; }
+  .plan-subtab.active { background: var(--accent-soft); border-color: #bfdbfe; color: var(--accent); }
+  .plan-subpane { display: none; }
+  .plan-subpane.active { display: block; }
   .plan-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
   .plan-title h2 { margin: 0; font-size: 19px; }
   .plan-hint { color: var(--muted); font-size: 12.5px; }
@@ -1097,7 +1179,11 @@ TEMPLATE = r"""<!DOCTYPE html>
         </button>
         <button class="plan-entry" type="button" data-plan="agility">
           Agility
-          <small>Agility Mark 最快路径</small>
+          <small>快速升级 / Mark 刷取</small>
+        </button>
+        <button class="plan-entry" type="button" data-plan="runecrafting">
+          Runecrafting
+          <small>当前 → 99</small>
         </button>
       </aside>
       <div class="plan-content">
@@ -1189,9 +1275,62 @@ TEMPLATE = r"""<!DOCTYPE html>
         </div>
         <div id="plan-agility" class="plan-pane">
           <div class="plan-title">
-            <h2>Agility · Agility Mark 最快路径</h2>
+            <h2>Agility 升级规划</h2>
             <span class="plan-hint" id="apLevelHint">—</span>
           </div>
+          <div class="plan-subtabs">
+            <button class="plan-subtab active" type="button" data-agility-pane="level">快速升级</button>
+            <button class="plan-subtab" type="button" data-agility-pane="mark">Agility Mark 刷取</button>
+          </div>
+
+          <div id="agility-pane-level" class="plan-subpane active">
+            <div class="cards">
+              <div class="card"><div class="k">当前等级</div><div class="v" id="agiLevel">—</div></div>
+              <div class="card"><div class="k">当前 XP</div><div class="v" id="agiXp">—</div></div>
+              <div class="card"><div class="k">当前最优</div><div class="v compact" id="agiBest">—</div></div>
+              <div class="card"><div class="k">当前最优 XP/h</div><div class="v" id="agiBestRate">—</div></div>
+              <div class="card"><div class="k">→ 99 预计耗时</div><div class="v" id="agiHours">—</div></div>
+              <div class="card"><div class="k">预计到达</div><div class="v" id="agiEndLevel">—</div></div>
+            </div>
+            <section>
+              <div class="sec-head">
+                <div>
+                  <h2>快速升级路线</h2>
+                  <div class="sub">每小时重算最优 path，技术等级随训练成长；成功率含失败重来。</div>
+                </div>
+              </div>
+              <div class="plan-table-wrap">
+                <table id="agilityRouteTable">
+                  <thead><tr>
+                    <th>等级段</th><th>Course</th><th>Path</th><th class="num">成功率</th><th class="num">一圈</th><th class="num">XP/圈</th><th class="num">XP/h</th><th class="num">本段 XP</th><th class="num">耗时</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="foot" id="agilityFoot"></div>
+            </section>
+            <section>
+              <div class="sec-head">
+                <div>
+                  <h2>当前技术等级</h2>
+                  <div class="sub">技术等级影响障碍成功率；上限 40。</div>
+                </div>
+              </div>
+              <div class="plan-table-wrap">
+                <table id="agilityTechTable">
+                  <thead><tr><th>技术</th><th>等级</th><th class="num">当前 XP</th><th>上限</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="foot" id="agilityTechFoot"></div>
+            </section>
+            <div class="plan-note">
+              未建模：Evading 的 −8% interval、Rappelling 的 +10% 跳障碍、shortcut 材料、Agility Marks 商店、占星/宠物全局加成。
+              任务地点（如 MQ17 的 Sinew Chasm）与 Arena/占星地点未纳入默认路线。
+            </div>
+          </div>
+
+          <div id="agility-pane-mark" class="plan-subpane">
           <div class="cards">
             <div class="card"><div class="k">最快路径</div><div class="v compact" id="apBest">—</div></div>
             <div class="card"><div class="k">期望 Marks/h</div><div class="v" id="apMarksRate">—</div></div>
@@ -1233,6 +1372,63 @@ TEMPLATE = r"""<!DOCTYPE html>
             口径：Marks 在完成整条 path 时按“数量 × 概率”结算，失败重来的一圈不产出；期望 Marks/h = 每圈期望 × 完成圈数/h。
             单圈耗时包含失败重来，完成率是当前技术等级下整条 path 的成功率。未计装备/药水/占星/宠物等全局加成；
             Arena、Unique Trails、Night Sprints、任务地点等特殊地点需要额外条件，未计入当前榜单。
+          </div>
+          </div>
+        </div>
+
+        <div id="plan-runecrafting" class="plan-pane">
+          <div class="plan-title">
+            <h2>Runecrafting 升级规划</h2>
+            <span class="plan-hint">与 Crafting 相同口径：先算材料获取 + 制作综合最优，再看库存能否加速。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="rcLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="rcXp">—</div></div>
+            <div class="card"><div class="k">距 99 级</div><div class="v" id="rcRemain">—</div></div>
+            <div class="card"><div class="k">综合路线 XP</div><div class="v" id="rcBurst">—</div></div>
+            <div class="card"><div class="k">综合路线耗时</div><div class="v" id="rcBurstTime">—</div></div>
+            <div class="card"><div class="k">综合路线到达</div><div class="v" id="rcReached">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>综合最优路线（计入材料获取）</h2>
+                <div class="sub">基础 XP/h 只算符文制作；材料准备时长包含符文/精华/宝珠/装备材料的获取。两者差距即库存可抵消空间。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="runecraftingBestTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">次数</th><th class="num">基础 XP/h</th><th class="num">材料准备时长</th><th class="num">综合 XP/h</th><th class="num">XP 合计</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="runecraftingBestFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>库存加速评估</h2>
+                <div class="sub">只列出直接用现有库存做时，单次 XP/h 高于综合最优的配方；不以清库存为目标。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="runecraftingBoostTable">
+                <thead><tr>
+                  <th>解锁等级</th><th>配方</th><th class="num">库存可做</th><th class="num">库存 XP/h</th><th class="num">综合 XP/h</th><th class="num">预计省时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="runecraftingBoostFoot"></div>
+          </section>
+
+          <div class="plan-note">
+            口径：材料按当前采集技能等级可获取的最高档递归计算；使用基础动作时间，未计装备/药水/占星/精通加成。
+            Runecrafting 的 MasteryGuild rank 门槛配方默认未纳入；任务/特殊地点配方同样未纳入。
           </div>
         </div>
       </div>
@@ -1333,9 +1529,12 @@ const XP_CURVE = __CURVE__;
 const QUESTS = __QUESTS__;
 const CRAFTING_PLAN = __CRAFTING__;
 const AGILITY_PLAN = __AGILITY__;
+const RUNECRAFTING_PLAN = __RUNECRAFTING__;
 const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
 const TAB_KEY = "melvor2helper_tab";
 const SHOP_CAT_KEY = "melvor2helper_shop_cat";
+const PLAN_ENTRY_KEY = "melvor2helper_plan_entry";
+const AGILITY_SUBTAB_KEY = "melvor2helper_agility_subtab";
 
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n || 0).toLocaleString("en-US");
@@ -1734,6 +1933,47 @@ function renderCraftingPlan() {
   $("#craftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
 }
 
+function renderAgilityLevelPlan() {
+  const p = AGILITY_PLAN || {};
+  const lv = p.level || {};
+  $("#agiLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#agiXp").textContent = fmt(Math.floor(p.start_xp || 0));
+  const cur = lv.current;
+  $("#agiBest").textContent = cur ? `${cur.course} / ${cur.path}` : "—";
+  $("#agiBestRate").textContent = cur ? `${fmt(Math.round(cur.xph || 0))} /h` : "—";
+  $("#agiHours").textContent = fmtDur(Number(lv.hours || 0) * 3600);
+  $("#agiEndLevel").textContent = `Lv ${lv.end_level || "—"}`;
+
+  if (p.error) {
+    $("#agilityRouteTable tbody").innerHTML = `<tr><td colspan="9" class="muted">Agility 规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#agilityFoot").textContent = "请检查 agility_plan.py 与存档。";
+    return;
+  }
+  const segs = lv.segments || [];
+  $("#agilityRouteTable tbody").innerHTML = segs.length ? segs.map(s => `<tr>
+    <td>${s.start}–${s.end}</td>
+    <td>${esc(s.course)}</td>
+    <td>${esc(s.path)}</td>
+    <td class="num">${(Number(s.success || 0) * 100).toFixed(1)}%</td>
+    <td class="num">${Number(s.lap || 0).toFixed(1)}s</td>
+    <td class="num">${fmt(s.lap_xp || 0)}</td>
+    <td class="num">${fmt(Math.round(s.xph || 0))}</td>
+    <td class="num">${fmt(Math.floor(s.xp || 0))}</td>
+    <td class="num">${fmtDur(Number(s.hours || 0) * 3600)}</td>
+  </tr>`).join("") : '<tr><td colspan="9" class="muted">当前没有可计算的 Agility 路线。</td></tr>';
+  const endTech = (lv.end_tech || []).map(x => `${x.name} Lv${x.level}`).join(" / ");
+  $("#agilityFoot").textContent = `总计 ${fmtDur(Number(lv.hours || 0) * 3600)}（${(Number(lv.hours || 0) / 24).toFixed(1)} 天）→ Lv ${lv.end_level || "—"}；结束技术：${endTech || "—"}`;
+
+  const tech = p.techniques || [];
+  $("#agilityTechTable tbody").innerHTML = tech.map(t => `<tr>
+    <td class="name">${esc(t.name)}</td>
+    <td>Lv ${t.level}</td>
+    <td class="num">${fmt(Math.floor(t.xp || 0))}</td>
+    <td>Lv ${t.cap || 40}</td>
+  </tr>`).join("");
+  $("#agilityTechFoot").textContent = `技术等级上限 ${tech.length && tech[0].cap ? tech[0].cap : 40}；成功率按当前技术等级计算。`;
+}
+
 function renderAgilityPlan() {
   const p = AGILITY_PLAN || {};
   const best = p.best || null;
@@ -1778,6 +2018,48 @@ function renderAgilityPlan() {
   $("#agilityMarkFoot").textContent = `显示前 ${rows.length} / ${p.eligible || 0} 条当前可用路径；期望值按当前技术等级、忽略全局加成。`;
 }
 
+function renderRunecraftingPlan() {
+  const p = RUNECRAFTING_PLAN || {};
+  const startXp = Number(p.start_xp || 0);
+  const targetXp = Number(XP_CURVE[98] || 0);
+  const remain = Math.max(0, targetXp - startXp);
+  $("#rcLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#rcXp").textContent = fmt(Math.floor(startXp));
+  $("#rcRemain").textContent = fmt(Math.ceil(remain));
+  $("#rcBurst").textContent = fmt(Math.floor(p.gain || 0));
+  $("#rcBurstTime").textContent = fmtDur(Number(p.sec || 0));
+  $("#rcReached").textContent = `Lv ${p.reached || "—"}`;
+  if (p.error) {
+    $("#runecraftingBestTable tbody").innerHTML = `<tr><td colspan="8" class="muted">Runecrafting 综合规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#runecraftingBestFoot").textContent = "请检查 runecrafting_plan.py / crafting_integrated.py 与存档。";
+    return;
+  }
+  const stages = p.stages || [];
+  $("#runecraftingBestTable tbody").innerHTML = stages.length ? stages.map(st => `<tr>
+    <td>${st.from}–${st.to}</td>
+    <td class="name">${esc(st.name)}</td>
+    <td class="num">${fmt(st.times)}</td>
+    <td class="num">${fmt(Math.round((st.base_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(st.material_time || 0))}</td>
+    <td class="num">${fmt(Math.round((st.rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.floor(st.xp || 0))}</td>
+    <td class="num">${fmtDur(Number(st.seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前采集等级下没有可计算综合路线的 Runecrafting 配方。</td></tr>';
+  const left = Math.max(0, targetXp - (startXp + Number(p.gain || 0)));
+  $("#runecraftingBestFoot").textContent = `综合路线：${fmt(Math.floor(p.gain || 0))} XP / ${fmtDur(Number(p.sec || 0))} → Lv ${p.reached || "—"}；距 99 级还差 ${fmt(Math.ceil(left))} XP。`;
+
+  const boost = p.boost || [];
+  $("#runecraftingBoostTable tbody").innerHTML = boost.length ? boost.map(b => `<tr>
+    <td>Lv ${b.level}</td>
+    <td class="name">${esc(b.name)}</td>
+    <td class="num">${fmt(b.batch)}</td>
+    <td class="num">${fmt(Math.round((b.stock_rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.round((b.integrated_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(b.saving || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的 Runecrafting 配方。</td></tr>';
+  $("#runecraftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
+}
+
 $("#appVersion").textContent = "v" + META.version;
 $("#saveName").textContent = META.save_name;
 $("#filter").value = "missing";
@@ -1786,6 +2068,8 @@ renderOverview();
 renderQuests();
 renderCraftingPlan();
 renderAgilityPlan();
+renderAgilityLevelPlan();
+renderRunecraftingPlan();
 buildBankTagFilter();
 renderBank();
 buildCategoryFilter();
@@ -1828,8 +2112,28 @@ $("#questFilter").addEventListener("change", renderQuests);
 document.querySelectorAll(".plan-entry").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll(".plan-entry").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".plan-pane").forEach(p => p.classList.toggle("active", p.id === "plan-" + b.dataset.plan));
+  try { localStorage.setItem(PLAN_ENTRY_KEY, b.dataset.plan); } catch (e) {}
+}));
+document.querySelectorAll(".plan-subtab").forEach(b => b.addEventListener("click", () => {
+  const pane = b.closest(".plan-pane");
+  if (!pane) return;
+  pane.querySelectorAll(".plan-subtab").forEach(x => x.classList.toggle("active", x === b));
+  pane.querySelectorAll(".plan-subpane").forEach(p => p.classList.toggle("active", p.id === "agility-pane-" + b.dataset.agilityPane));
+  try { localStorage.setItem(AGILITY_SUBTAB_KEY, b.dataset.agilityPane); } catch (e) {}
 }));
 document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => activateTab(b.dataset.tab)));
+try {
+  const savedPlan = localStorage.getItem(PLAN_ENTRY_KEY);
+  if (savedPlan) {
+    const btn = document.querySelector(`.plan-entry[data-plan="${CSS.escape(savedPlan)}"]`);
+    if (btn) btn.click();
+  }
+  const savedSub = localStorage.getItem(AGILITY_SUBTAB_KEY);
+  if (savedSub) {
+    const btn = document.querySelector(`.plan-subtab[data-agility-pane="${CSS.escape(savedSub)}"]`);
+    if (btn) btn.click();
+  }
+} catch (e) {}
 activateTab(localStorage.getItem(TAB_KEY) || "overview");
 </script>
 </body>
