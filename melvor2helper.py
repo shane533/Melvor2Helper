@@ -510,6 +510,7 @@ def main():
             "level": int(level),
             "combat": name in COMBAT_SKILLS,
         })
+    non_combat_skill_names = [r["name"] for r in skill_rows if not r["combat"]]
 
     bank_items = []
     for iid, qty in bank.items():
@@ -839,14 +840,40 @@ def main():
             "stages": plan["stages"],
             "boost": boost[:20],
         })
+        try:
+            import mastery_data as md
+            runecrafting_plan_data["mastery"] = md.build_mastery_plan(
+                b, raw, objs, items, bank, mat_times=mat_times,
+                skill_level=rc_level)
+        except Exception as exc:
+            runecrafting_plan_data["mastery"] = {"error": str(exc)}
     except Exception as exc:
         runecrafting_plan_data["error"] = str(exc)
+
+    # ---- 星座图鉴（全部星座 / Minor / Major 节点） ----
+    astrology_catalog = {"error": None, "constellations": [], "total_nodes": 0,
+                         "unlocked_nodes": 0, "minor_nodes": 0, "major_nodes": 0}
+    try:
+        import astrology_data as ad
+        astrology_catalog = ad.build_astrology_data(b, raw, objs, items)
+    except Exception as exc:
+        astrology_catalog["error"] = str(exc)
+
+    # ---- 稀有物品来源（树种 / 花种 / 地图） ----
+    rare_items = {"error": None, "tree_seeds": [], "flower_seeds": [], "maps": [],
+                  "skill_equipment": []}
+    try:
+        import rare_items_data as rd
+        rare_items = rd.build_rare_items_data(
+            b, objs, items, bank, raw=raw, non_combat_skills=non_combat_skill_names)
+    except Exception as exc:
+        rare_items["error"] = str(exc)
 
     meta = {
         "save_name": header.get("name", "?"),
         "gp": int(header.get("gp", 0)),
         "slayer": int(header.get("slayer_coins", 0)),
-        "generated": "2026-12-16",
+        "generated": "2026-12-18",
         "version": VERSION,
         "total": len(rows),
         "purchased": sum(1 for r in rows if r["purchased"]),
@@ -879,6 +906,8 @@ def main():
     crafting_json = json.dumps(crafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
     agility_json = json.dumps(agility_plan_data, ensure_ascii=False).replace("</", "<\\/")
     runecrafting_json = json.dumps(runecrafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    astrology_json = json.dumps(astrology_catalog, ensure_ascii=False).replace("</", "<\\/")
+    rare_items_json = json.dumps(rare_items, ensure_ascii=False).replace("</", "<\\/")
 
     html = (TEMPLATE.replace("__DATA__", data_json)
             .replace("__BANK__", bank_json)
@@ -890,6 +919,8 @@ def main():
             .replace("__CRAFTING__", crafting_json)
             .replace("__AGILITY__", agility_json)
             .replace("__RUNECRAFTING__", runecrafting_json)
+            .replace("__ASTROLOGY__", astrology_json)
+            .replace("__RAREITEMS__", rare_items_json)
             .replace("__META__", meta_json))
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -1054,6 +1085,58 @@ TEMPLATE = r"""<!DOCTYPE html>
   .plan-subtab.active { background: var(--accent-soft); border-color: #bfdbfe; color: var(--accent); }
   .plan-subpane { display: none; }
   .plan-subpane.active { display: block; }
+  .astro-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .astro-side { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; position: sticky; top: 12px; max-height: 78vh; overflow: auto; }
+  .astro-entry { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 8px;
+    padding: 8px 9px; color: #4b5563; font-weight: 600; }
+  .astro-entry:hover { background: #f3f4f6; }
+  .astro-entry.active { background: var(--accent-soft); color: var(--accent); }
+  .astro-entry small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .astro-nodes { padding: 0 16px 16px; }
+  .astro-section-title { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .astro-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .astro-node-card { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; background: #fff; }
+  .astro-node-card.unlocked { border-color: #a7f3d0; background: #f6fefb; }
+  .astro-node-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .astro-node-name { font-weight: 650; }
+  .astro-id { color: #9ca3af; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .astro-badge { border-radius: 999px; padding: 1px 7px; font-size: 11px; border: 1px solid var(--line); background: #f9fafb; color: #4b5563; }
+  .astro-badge.major { background: #f5f3ff; border-color: #ddd6fe; color: #6d28d9; }
+  .astro-badge.ok { background: var(--ok-soft); border-color: #a7f3d0; color: var(--ok); }
+  .astro-badge.no { background: #f3f4f6; color: var(--muted); }
+  .astro-desc { color: #4b5563; font-size: 12.5px; margin-top: 5px; }
+  .astro-bonus-list { margin: 7px 0 0; padding-left: 17px; color: #374151; font-size: 12.5px; }
+  .astro-bonus-list li { margin: 2px 0; }
+  .astro-req { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
+  .rare-section { margin-top: 18px; }
+  .rare-section h2 { margin: 0 0 8px; font-size: 17px; }
+  .rare-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
+  .rare-card { border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 11px 12px; }
+  .rare-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .rare-name { font-weight: 650; }
+  .rare-stock { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .rare-sources { margin: 8px 0 0; padding-left: 17px; }
+  .rare-sources li { margin: 4px 0; font-size: 12.5px; color: #374151; }
+  .rare-type { display: inline-block; border: 1px solid var(--line); background: #f9fafb; color: #4b5563;
+    border-radius: 999px; padding: 1px 7px; font-size: 11px; margin-right: 4px; }
+  .rare-use { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
+  .rare-bonus { color: #374151; font-size: 12px; margin-top: 7px; line-height: 1.5; }
+  .rare-slot { margin: 12px 0 6px; font-size: 14px; color: #374151; }
+  .rare-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .rare-side { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; position: sticky; top: 12px; }
+  .rare-entry { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 8px;
+    padding: 8px 9px; cursor: pointer; font: inherit; color: #1f2937; font-weight: 600; font-size: 13px; }
+  .rare-entry:hover { background: #f3f4f6; }
+  .rare-entry.active { background: var(--accent-soft); color: var(--accent); }
+  .rare-entry small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .rare-pane { display: none; }
+  .rare-pane.active { display: block; }
+  @media (max-width: 760px) { .rare-layout { grid-template-columns: 1fr; } .rare-side { position: static; } }
+  .astro-meta { color: var(--muted); font-size: 12px; }
+  @media (max-width: 820px) {
+    .astro-layout { grid-template-columns: 1fr; }
+    .astro-side { position: static; max-height: none; }
+  }
   .plan-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
   .plan-title h2 { margin: 0; font-size: 19px; }
   .plan-hint { color: var(--muted); font-size: 12.5px; }
@@ -1082,6 +1165,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   <nav class="tabs">
     <button class="tab-btn active" type="button" data-tab="overview">技能与背包</button>
     <button class="tab-btn" type="button" data-tab="quests">主线任务</button>
+    <button class="tab-btn" type="button" data-tab="astrology">星座图鉴</button>
+    <button class="tab-btn" type="button" data-tab="rare">稀有物品来源</button>
     <button class="tab-btn" type="button" data-tab="planning">升级规划</button>
     <button class="tab-btn" type="button" data-tab="shop">Shop 升级</button>
   </nav>
@@ -1167,6 +1252,91 @@ TEMPLATE = r"""<!DOCTYPE html>
       <div id="questList" class="quest-list"></div>
       <div class="foot" id="questFoot"></div>
     </section>
+  </div>
+
+  <div id="tab-astrology" class="tab-panel">
+    <div class="astro-layout">
+      <aside class="astro-side">
+        <div class="plan-side-title">星座</div>
+        <div id="astroConstellations"></div>
+      </aside>
+      <div class="astro-content">
+        <div class="plan-title">
+          <h2 id="astroTitle">星座图鉴</h2>
+          <span class="plan-hint" id="astroReq"></span>
+        </div>
+        <div class="cards">
+          <div class="card"><div class="k">星座</div><div class="v" id="astroTotal">—</div></div>
+          <div class="card"><div class="k">Minor Nodes</div><div class="v" id="astroMinor">—</div></div>
+          <div class="card"><div class="k">Major Nodes</div><div class="v" id="astroMajor">—</div></div>
+          <div class="card"><div class="k">已解锁节点</div><div class="v" id="astroUnlocked">—</div></div>
+        </div>
+        <div class="toolbar" style="margin: 8px 0 10px;">
+          <input id="astroSearch" type="search" placeholder="搜索节点 / 效果 / 条件…">
+          <select id="astroFilter">
+            <option value="all">全部节点</option>
+            <option value="unlocked">只看已解锁</option>
+            <option value="locked">只看未解锁</option>
+          </select>
+        </div>
+        <div id="astroNodeList" class="astro-nodes"></div>
+        <div class="foot" id="astroFoot"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-rare" class="tab-panel">
+    <div class="plan-title">
+      <h2>稀有物品来源</h2>
+      <span class="plan-hint">树种、花种、特殊地图的来源；左侧按非战斗技能列出加成该技能的装备来源。</span>
+    </div>
+    <div class="rare-layout">
+      <aside class="rare-side">
+        <div class="plan-side-title">稀有物品来源</div>
+        <button class="rare-entry active" type="button" data-rare="overview">种子与特殊地图<small>树种 / 花种 / 地图</small></button>
+        <div class="plan-side-title" style="margin-top:8px;">非战斗技能装备</div>
+        <div id="rareSkillEntries"></div>
+      </aside>
+      <div>
+        <div id="rarePaneOverview" class="rare-pane active">
+          <div class="cards">
+            <div class="card"><div class="k">树种</div><div class="v" id="rareTreeCount">—</div></div>
+            <div class="card"><div class="k">花种</div><div class="v" id="rareFlowerCount">—</div></div>
+            <div class="card"><div class="k">特殊地图</div><div class="v" id="rareMapCount">—</div></div>
+            <div class="card"><div class="k">当前银行种子/地图</div><div class="v" id="rareStockTotal">—</div></div>
+          </div>
+          <div class="toolbar" style="margin: 8px 0 10px;">
+            <input id="rareSearch" type="search" placeholder="搜索物品 / 来源 / 掉落…">
+          </div>
+          <section class="rare-section">
+            <h2>树种来源</h2>
+            <div id="rareTrees" class="rare-list"></div>
+          </section>
+          <section class="rare-section">
+            <h2>花种来源</h2>
+            <div id="rareFlowers" class="rare-list"></div>
+          </section>
+          <section class="rare-section">
+            <h2>特殊地图来源</h2>
+            <div id="rareMaps" class="rare-list"></div>
+          </section>
+          <div class="plan-note" id="rareFoot"></div>
+        </div>
+        <div id="rarePaneSkill" class="rare-pane">
+          <div class="sec-head">
+            <div>
+              <h2 id="rareSkillTitle">技能装备</h2>
+              <div class="sub" id="rareSkillSub"></div>
+            </div>
+          </div>
+          <div class="toolbar" style="margin: 8px 0 10px;">
+            <input id="rareEquipSearch" type="search" placeholder="搜索装备 / 加成 / 来源…">
+          </div>
+          <div id="rareSkillList"></div>
+          <div class="plan-note" id="rareSkillFoot"></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-planning" class="tab-panel">
@@ -1426,6 +1596,30 @@ TEMPLATE = r"""<!DOCTYPE html>
             <div class="foot" id="runecraftingBoostFoot"></div>
           </section>
 
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>Mastery Guild：达到下一目标</h2>
+                <div class="sub">下一目标点数按 MasteryGuildRank 门槛与 Task 总点数动态计算；同时纳入符文累计获取（ItemStatistic）和装备/配方制作（ArtisanCreateRecipe / GoalCategory）任务，按累计阈值选择最快组合。</div>
+              </div>
+            </div>
+            <div class="cards">
+              <div class="card"><div class="k">当前 Mastery 点数</div><div class="v" id="rcMasteryCurrent">—</div></div>
+              <div class="card"><div class="k">下一目标</div><div class="v" id="rcMasteryTarget">—</div></div>
+              <div class="card"><div class="k">还差</div><div class="v" id="rcMasteryNeed">—</div></div>
+              <div class="card"><div class="k">预计耗时</div><div class="v" id="rcMasteryTime">—</div></div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="runecraftingMasteryTable">
+                <thead><tr>
+                  <th>物品 / 配方目标</th><th class="num">任务进度（累计获得）</th><th class="num">银行库存</th><th class="num">目标阈值</th><th class="num">可获得点数</th><th class="num">预计耗时</th><th>任务</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="runecraftingMasteryFoot"></div>
+          </section>
+
           <div class="plan-note">
             口径：材料按当前采集技能等级可获取的最高档递归计算；使用基础动作时间，未计装备/药水/占星/精通加成。
             Runecrafting 的 MasteryGuild rank 门槛配方默认未纳入；任务/特殊地点配方同样未纳入。
@@ -1530,6 +1724,8 @@ const QUESTS = __QUESTS__;
 const CRAFTING_PLAN = __CRAFTING__;
 const AGILITY_PLAN = __AGILITY__;
 const RUNECRAFTING_PLAN = __RUNECRAFTING__;
+const ASTROLOGY = __ASTROLOGY__;
+const RARE_ITEMS = __RAREITEMS__;
 const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
 const TAB_KEY = "melvor2helper_tab";
 const SHOP_CAT_KEY = "melvor2helper_shop_cat";
@@ -1724,7 +1920,7 @@ function buildCategoryFilter() {
 
 
 function activateTab(name) {
-  const valid = ["overview", "quests", "planning", "shop"].includes(name) ? name : "overview";
+  const valid = ["overview", "quests", "astrology", "rare", "planning", "shop"].includes(name) ? name : "overview";
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === valid));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + valid));
   try { localStorage.setItem(TAB_KEY, valid); } catch (e) {}
@@ -2060,6 +2256,221 @@ function renderRunecraftingPlan() {
   $("#runecraftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
 }
 
+let astroSelectedId = null;
+
+function astroNodeCard(n, titlePrefix) {
+  const bonusHtml = (n.bonuses || []).length
+    ? `<ul class="astro-bonus-list">${n.bonuses.map(b => `<li>${esc(b)}</li>`).join("")}</ul>`
+    : "";
+  const desc = n.description ? `<div class="astro-desc">${esc(n.description)}</div>` : "";
+  const req = (n.requirements || []).length
+    ? `<div class="astro-req">解锁条件：${n.requirements.map(esc).join(" / ")}</div>`
+    : `<div class="astro-req">解锁条件：—</div>`;
+  return `<div class="astro-node-card ${n.unlocked ? "unlocked" : ""}">
+    <div class="astro-node-head">
+      <span class="astro-node-name">${esc(titlePrefix || "")}${esc(n.name)}</span>
+      <span class="astro-badge ${n.type === "Major" ? "major" : ""}">${esc(n.type)}</span>
+      <span class="astro-badge ${n.unlocked ? "ok" : "no"}">${n.unlocked ? "已解锁" : "未解锁"}</span>
+    </div>
+    <div class="astro-id">${esc(n.id)}</div>
+    ${desc}
+    ${bonusHtml}
+    ${req}
+  </div>`;
+}
+
+function renderAstroNodes() {
+  const c = (ASTROLOGY.constellations || []).find(x => x.id === astroSelectedId) || (ASTROLOGY.constellations || [])[0];
+  if (!c) {
+    $("#astroNodeList").innerHTML = '<div class="muted">没有星座数据。</div>';
+    return;
+  }
+  astroSelectedId = c.id;
+  $("#astroTitle").textContent = `${c.name} · 节点效果`;
+  $("#astroReq").textContent = (c.requirements || []).length
+    ? `星座条件：${c.requirements.join(" / ")}`
+    : "无额外星座条件";
+  const q = ($("#astroSearch").value || "").trim().toLowerCase();
+  const f = $("#astroFilter").value;
+  const matches = n => {
+    const okStatus = f === "all" || (f === "unlocked" && n.unlocked) || (f === "locked" && !n.unlocked);
+    const hay = [n.name, n.id, n.type, n.description, ...(n.bonuses || []), ...(n.requirements || [])].join(" ").toLowerCase();
+    return okStatus && (!q || hay.includes(q));
+  };
+  const major = (c.major || []).filter(matches);
+  const minor = (c.minor || []).filter(matches);
+  let html = "";
+  if (major.length) html += `<div class="astro-section-title">Major Nodes</div><div class="astro-grid">${major.map(n => astroNodeCard(n, "Major · ")).join("")}</div>`;
+  if (minor.length) html += `<div class="astro-section-title">Minor Nodes</div><div class="astro-grid">${minor.map(n => astroNodeCard(n, "")).join("")}</div>`;
+  if (!html) html = '<div class="muted" style="padding:14px 0;">没有匹配的节点。</div>';
+  $("#astroNodeList").innerHTML = html;
+  $("#astroFoot").textContent = `${c.name}：显示 Major ${major.length} / ${(c.major || []).length}，Minor ${minor.length} / ${(c.minor || []).length}，已解锁 ${c.unlocked} / ${c.total}。`;
+}
+
+function renderAstrology() {
+  const p = ASTROLOGY || {};
+  if (p.error) {
+    $("#astroNodeList").innerHTML = `<div class="muted">星座数据生成失败：${esc(p.error)}</div>`;
+    return;
+  }
+  $("#astroTotal").textContent = fmt((p.constellations || []).length);
+  $("#astroMinor").textContent = fmt(p.minor_nodes || 0);
+  $("#astroMajor").textContent = fmt(p.major_nodes || 0);
+  $("#astroUnlocked").textContent = `${fmt(p.unlocked_nodes || 0)} / ${fmt(p.total_nodes || 0)}`;
+  const side = $("#astroConstellations");
+  side.innerHTML = (p.constellations || []).map(c => `<button class="astro-entry ${c.id === astroSelectedId ? "active" : ""}" type="button" data-astro="${esc(c.id)}">
+    ${esc(c.name)}
+    <small>已解锁 ${c.unlocked} / ${c.total}</small>
+  </button>`).join("");
+  side.querySelectorAll(".astro-entry").forEach(b => b.addEventListener("click", () => {
+    astroSelectedId = b.dataset.astro;
+    side.querySelectorAll(".astro-entry").forEach(x => x.classList.toggle("active", x === b));
+    renderAstroNodes();
+  }));
+  if (!astroSelectedId && (p.constellations || []).length) astroSelectedId = p.constellations[0].id;
+  renderAstroNodes();
+}
+
+function rareSourceList(it) {
+  const srcs = (it.sources || []).map(s => {
+    const lvl = s.level ? ` Lv ${s.level}` : "";
+    return `<li><span class="rare-type">${esc(s.type)}</span>${esc(s.source)}${lvl} · ${esc(s.detail || "")}</li>`;
+  }).join("");
+  return srcs ? `<ul class="rare-sources">${srcs}</ul>` : '<div class="rare-use">暂无来源数据</div>';
+}
+
+function rareCard(it) {
+  const use = (it.usage || []).length
+    ? `<div class="rare-use">用途：${it.usage.map(u => `${esc(u.course)}${u.level ? `（Agility Lv ${u.level}）` : ""}`).join(" / ")}</div>`
+    : "";
+  const search = [it.name, it.id, ...(it.sources || []).map(s => `${s.type} ${s.source} ${s.detail || ""}`)].join(" ").toLowerCase();
+  return `<div class="rare-card" data-search="${esc(search)}">
+    <div class="rare-head">
+      <span class="rare-name">${esc(it.name)}</span>
+      <span class="astro-id">${esc(it.id)}</span>
+      <span class="rare-stock">库存 ${fmt(it.qty || 0)}</span>
+    </div>
+    ${rareSourceList(it)}
+    ${use}
+  </div>`;
+}
+
+function rareEquipCard(it) {
+  const bonuses = (it.bonuses || []).map(b => `<div>• ${esc(b)}</div>`).join("");
+  const search = [it.name, it.id, it.slot || "", ...(it.bonuses || []),
+    ...(it.sources || []).map(s => `${s.type} ${s.source} ${s.detail || ""}`)].join(" ").toLowerCase();
+  return `<div class="rare-card" data-search="${esc(search)}">
+    <div class="rare-head">
+      <span class="rare-name">${esc(it.name)}</span>
+      ${it.slot ? `<span class="rare-type">${esc(it.slot)}</span>` : ""}
+      <span class="astro-id">${esc(it.id)}</span>
+      <span class="rare-stock">库存 ${fmt(it.qty || 0)}</span>
+    </div>
+    ${bonuses ? `<div class="rare-bonus">${bonuses}</div>` : ""}
+    ${rareSourceList(it)}
+  </div>`;
+}
+
+function rareFilterSkill() {
+  const q = ($("#rareEquipSearch").value || "").trim().toLowerCase();
+  document.querySelectorAll("#rareSkillList .rare-card").forEach(el => {
+    el.style.display = (!q || (el.dataset.search || "").includes(q)) ? "" : "none";
+  });
+}
+
+function renderRareSkill(skill) {
+  const p = RARE_ITEMS || {};
+  const group = (p.skill_equipment || []).find(g => g.skill === skill);
+  if (!group) return;
+  const items = group.items || [];
+  $("#rareSkillTitle").textContent = `${skill} 装备来源`;
+  $("#rareSkillSub").textContent = `共 ${items.length} 件对该技能提供加成的装备（只列非战斗技能），分为不消耗与消耗品。`;
+  const perma = items.filter(it => !it.consumable);
+  const cons = items.filter(it => it.consumable);
+  const bySlot = arr => {
+    const m = new Map();
+    arr.forEach(it => {
+      const slot = it.slot || "Other";
+      if (!m.has(slot)) m.set(slot, []);
+      m.get(slot).push(it);
+    });
+    return [...m.keys()].sort().map(slot => `<h3 class="rare-slot">${esc(slot)}</h3>
+      <div class="rare-list">${m.get(slot).map(rareEquipCard).join("")}</div>`).join("");
+  };
+  const section = (title, arr, empty) => `<section class="rare-section">
+    <h2>${title}</h2>
+    ${arr.length ? bySlot(arr) : `<div class="muted">${empty}</div>`}
+  </section>`;
+  $("#rareSkillList").innerHTML = items.length
+    ? section("不消耗", perma, "暂无该技能的永久装备") + section("消耗品", cons, "暂无该技能的消耗品")
+    : '<div class="muted">暂无数据</div>';
+  $("#rareSkillFoot").textContent = "装备来源按当前数据扫描（Recipe / Combat / Thieving / Shop / Quest / Dungeon / Openable 等）。";
+  rareFilterSkill();
+}
+
+function rareSelect(value) {
+  document.querySelectorAll(".rare-entry").forEach(x => x.classList.toggle("active", x.dataset.rare === value));
+  const overview = value === "overview";
+  $("#rarePaneOverview").classList.toggle("active", overview);
+  $("#rarePaneSkill").classList.toggle("active", !overview);
+  if (!overview) renderRareSkill(value);
+}
+
+function renderRareItems() {
+  const p = RARE_ITEMS || {};
+  if (p.error) {
+    $("#rareTrees").innerHTML = `<div class="muted">稀有物品数据生成失败：${esc(p.error)}</div>`;
+    return;
+  }
+  const trees = p.tree_seeds || [];
+  const flowers = p.flower_seeds || [];
+  const maps = p.maps || [];
+  $("#rareTreeCount").textContent = fmt(trees.length);
+  $("#rareFlowerCount").textContent = fmt(flowers.length);
+  $("#rareMapCount").textContent = fmt(maps.length);
+  const allItems = [...trees, ...flowers, ...maps];
+  $("#rareStockTotal").textContent = fmt(allItems.reduce((a, it) => a + (it.qty || 0), 0));
+  $("#rareTrees").innerHTML = trees.map(rareCard).join("");
+  $("#rareFlowers").innerHTML = flowers.map(rareCard).join("");
+  $("#rareMaps").innerHTML = maps.map(rareCard).join("");
+  const skillEquip = p.skill_equipment || [];
+  $("#rareSkillEntries").innerHTML = skillEquip.length
+    ? skillEquip.map(g => `<button class="rare-entry" type="button" data-rare="${esc(g.skill)}">${esc(g.skill)}<small>${(g.items || []).length} 件装备</small></button>`).join("")
+    : '<div class="muted" style="padding:4px 8px;font-size:12px;">暂无数据</div>';
+  document.querySelectorAll(".rare-entry").forEach(b => b.addEventListener("click", () => rareSelect(b.dataset.rare)));
+  const q = ($("#rareSearch").value || "").trim().toLowerCase();
+  document.querySelectorAll("#rarePaneOverview .rare-card").forEach(el => {
+    el.style.display = (!q || (el.dataset.search || "").includes(q)) ? "" : "none";
+  });
+  $("#rareFoot").textContent = `共 ${allItems.length} 项稀有物品；来源按当前数据扫描（Woodcutting / Thieving / Hunting / Combat / Recipe / Shop / Openable / Quest / Dungeon）。`;
+}
+
+function renderRunecraftingMastery() {
+  const m = (RUNECRAFTING_PLAN || {}).mastery || {};
+  const tbody = $("#runecraftingMasteryTable tbody");
+  if (m.error) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">Mastery 规划计算失败：${esc(m.error)}</td></tr>`;
+    $("#runecraftingMasteryFoot").textContent = "请检查 mastery_data.py 与存档。";
+    return;
+  }
+  $("#rcMasteryCurrent").textContent = fmt(m.current_points || 0);
+  $("#rcMasteryTarget").textContent = m.target_points != null ? fmt(m.target_points) : "—";
+  $("#rcMasteryNeed").textContent = fmt(m.need || 0);
+  $("#rcMasteryTime").textContent = fmtDur(Number(m.seconds || 0));
+  const steps = m.steps || [];
+  tbody.innerHTML = steps.length ? steps.map(s => `<tr>
+    <td class="name">${s.kind === "artisan" ? '<span class="rare-type">配方</span>' : ""}${esc(s.item_name || s.item)}</td>
+    <td class="num">${fmt(Math.floor(s.current || 0))}</td>
+    <td class="num muted">${fmt(s.bank || 0)}</td>
+    <td class="num">${fmt(s.threshold || 0)}</td>
+    <td class="num">${fmt(s.points || 0)}</td>
+    <td class="num">${fmtDur(Number(s.seconds || 0))}</td>
+    <td><span class="astro-id">${esc((s.tasks || []).join(", "))}</span></td>
+  </tr>`).join("") : '<tr><td colspan="7" class="muted">当前已满足目标点数，或没有可用的 Runecrafting 任务。</td></tr>';
+  const targetTxt = m.target_points != null ? fmt(m.target_points) : "—";
+  $("#runecraftingMasteryFoot").textContent = `当前 ${fmt(m.current_points || 0)} / ${targetTxt} 分；本组合预计获得 ${fmt(m.gain || 0)} 分，预计耗时 ${fmtDur(Number(m.seconds || 0))}。任务进度来自 RunecraftingItemGained（累计获得，符文按物品、装备按配方产品累计），不是银行库存；银行库存单独列在右侧。`;
+}
+
 $("#appVersion").textContent = "v" + META.version;
 $("#saveName").textContent = META.save_name;
 $("#filter").value = "missing";
@@ -2070,6 +2481,9 @@ renderCraftingPlan();
 renderAgilityPlan();
 renderAgilityLevelPlan();
 renderRunecraftingPlan();
+renderRunecraftingMastery();
+renderAstrology();
+renderRareItems();
 buildBankTagFilter();
 renderBank();
 buildCategoryFilter();
@@ -2109,6 +2523,10 @@ $("#bankSort").addEventListener("change", renderBank);
 $("#bankTag").addEventListener("change", renderBank);
 $("#questSearch").addEventListener("input", renderQuests);
 $("#questFilter").addEventListener("change", renderQuests);
+$("#astroSearch").addEventListener("input", renderAstroNodes);
+$("#astroFilter").addEventListener("change", renderAstroNodes);
+$("#rareSearch").addEventListener("input", renderRareItems);
+$("#rareEquipSearch").addEventListener("input", rareFilterSkill);
 document.querySelectorAll(".plan-entry").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll(".plan-entry").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".plan-pane").forEach(p => p.classList.toggle("active", p.id === "plan-" + b.dataset.plan));

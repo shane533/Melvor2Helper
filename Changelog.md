@@ -8,6 +8,97 @@ Melvor2Helper 使用 Semantic Versioning：`Major.Minor.Patch`。
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-18
+
+### Added
+- 非战斗技能装备来源进一步按装备槽位分组：
+  - Equipment 使用 `OccupiesSlots`
+  - Toolbelt 使用 `FitsInSlot`
+  - 每个技能仍区分「不消耗 / 消耗品」，每组下按槽位展示装备卡片并带槽位标签。
+
+## [1.16.0] - 2026-12-18
+
+### Added
+- 「稀有物品来源」的技能装备页签新增两类分组：
+  - **不消耗**：无 `ConsumesOn` 的常驻装备 / 工具
+  - **消耗品**：带 `ConsumesOn` 的消耗型装备 / 工具
+- 每个非战斗技能分别展示这两类装备及其加成和来源。
+
+## [1.15.0] - 2026-12-18
+
+### Added
+- 「稀有物品来源」页签新增左侧二级导航，类似升级规划：
+  - 种子与特殊地图（原内容）
+  - 按非战斗技能分组的装备来源
+- 扫描所有 Equipment / Toolbelt 物品的 Component bonuses，按加成的非战斗技能归类。
+- 装备列表显示对应技能加成文本、当前银行库存与来源；来源新增 ArtisanRecipe 制作配方扫描（Recipe / Combat / Thieving / Shop / Quest / Dungeon / Openable 等）。
+- 支持按装备名、加成文本和来源搜索。
+
+## [1.14.1] - 2026-12-18
+
+### Fixed
+- 修复 Mastery Guild 装备/配方任务进度重复统计：
+  - 排除带 `MasteryGuildRank` 前置的配方（例如 Rune Pack），避免未解锁配方产物污染 CombinationRunes / RunecraftingRunes 等任务进度。
+  - 按任务的 `UseOutputQuantity` 区分统计产出数量还是制作次数，避免多产出配方导致进度偏高。
+- 下一 Mastery 目标不再写死 30，改为根据 Runecrafting 的 `MasteryGuildRank` 门槛与全部 Task 总点数动态计算下一个大于当前点数的目标。
+
+## [1.14.0] - 2026-12-18
+
+### Added
+- Runecrafting Mastery Guild 最快路径纳入装备/配方类任务：
+  - `ArtisanCreateRecipe`（按 Category / Subcategory / Recipe）
+  - `ArtisanCreateRecipeGoalCategory`（按 GoalCategory）
+- 装备/配方任务进度通过 `RunecraftingItemGained` 中对应配方产物累计估算，并与符文 ItemStatistic 任务一起参与 DP 最优组合。
+- 任务进度表明确区分符文任务与配方任务，并显示当前进度、银行库存、目标阈值、点数、预计耗时及任务 ID。
+
+## [1.13.2] - 2026-12-18
+
+### Fixed
+- 修复存档 `RunecraftingItemGained` 字典解析顺序错误：存档实际按 `[double value][key]` 存储，此前误按 `[key][double value]` 解析，导致 Air Rune / Water Rune / Fire Rune 等任务进度错位成 1 / 1 / 25。
+- 修复后任务进度恢复为真实累计获得数量（例如当前存档 Air Rune 约 47,214、Water Rune 约 5,305、Fire Rune 约 6,618），并据此重新计算 Mastery 最快路径。
+
+## [1.13.1] - 2026-12-18
+
+### Fixed
+- Runecrafting Mastery 任务表的「当前数量」改为「任务进度（累计获得）」，并新增「银行库存」列，避免把 `RunecraftingItemGained` 统计误认为当前库存。
+- 补充说明：任务进度是累计从 Runecrafting 获得的数量，银行库存可能来自掉落/商店等其他来源，两者不相等。
+
+## [1.13.0] - 2026-12-18
+
+### Added
+- Runecrafting 升级规划新增「Mastery Guild：达到下一目标」区块。
+- 目标点数为 30，当前存档统计 Mastery 点数并计算还差多少。
+- 从 Runecrafting 的 ItemStatistic 任务中按累计阈值/点数选择最快组合，展示当前数量、目标阈值、可获得点数、预计耗时与任务 ID。
+- 新增 `mastery_data.py`：解析存档 `RunecraftingItemGained` 统计并计算任务路径。
+
+## [1.12.0] - 2026-12-18
+
+### Added
+- 新增顶层「稀有物品来源」页签。
+- 首批展示树种、花种来源，以及 Map to Ashen Lands / Map to Dense Cave 的来源与用途。
+- 来源覆盖 Woodcutting / Thieving / Hunting / Combat / Shop / Openable(Bird Nest) / Quest / Dungeon。
+- 新增 `rare_items_data.py` 扫描稀有物品来源。
+
+## [1.11.0] - 2026-12-18
+
+### Added
+- 新增顶层「星座图鉴」页签。
+- 左侧列出全部 12 个星座；右侧展示该星座的全部 Major / Minor Node。
+- 每个节点显示：节点名称/ID、类型、已解锁状态、效果描述、解锁条件。
+- 支持搜索节点/效果/条件，以及全部/已解锁/未解锁筛选。
+- 效果文本由 `ComponentModifierDescriptions` 模板与节点 Description 生成；CombatEffect 给出类型提示。
+- 新增 `astrology_data.py` 生成星座图鉴数据。
+
+## [1.10.0] - 2026-12-17
+
+### Added
+- Agility 计算模型补全 4 个 DifficultyMetBonuses：
+  - Jumping：Agility Mark 基础数量 +1（按当前 path 概率折入每圈期望）
+  - Evading：达标 Evading 障碍 interval −8%
+  - Balancing：达标 Trap 障碍成功率 +15%（上限 0.95）
+  - Rappelling：达标 Rappelling 障碍 +10% 跳过概率（跳过不计耗时/失败）
+- 快速升级与 Agility Mark 刷取榜单都会使用更新后的 path_stats / mark_stats。
+
 ## [1.9.1] - 2026-12-16
 
 ### Fixed

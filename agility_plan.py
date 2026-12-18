@@ -33,14 +33,19 @@
     考虑 Climbing 的 DifficultyMetBonus（+20% 重试当前障碍）时为：
       E_i = [t_i + s_i·E_{i+1}] / [1 - (1-s_i)·r_i]，E_n = 0
 
-未建模（占比小，或需要额外资源）：
-  Evading 的 -8% interval、Rappelling 的 +10% 跳障碍、shortcut（要材料）、
-  Agility Marks 商店 / 占星 / 宠物的全局经验与 interval 加成。
+  * DifficultyMetBonuses（障碍难度 <= 对应技术等级时生效）已计入：
+      - Climbing：RepeatFailedObstacleChance +20%
+      - Jumping：FlatObstacleRewardQuantity +1（按当前 path 的 Mark 概率折算）
+      - Evading：当前 Evading 障碍 interval -8%
+      - Balancing：Trap 障碍成功率 +15%（上限 0.95）
+      - Rappelling：当前 Rappelling 障碍 +10% 跳过概率（跳过不计耗时/失败）
+  * 仍未建模：shortcut（要材料）、Agility Marks 商店 / 占星 / 宠物的全局经验与 interval 加成。
 
 Agility Mark 产出：
   * `RandomObstacleProducts` 在完成整条 path 时结算，Quantity 是触发时数量，
     Chance 是每次完成 path 的触发概率；失败重来不给。
-  * 每圈期望 Marks = Σ(Quantity × Chance)，期望 Marks/小时 = 每圈期望 × 完成圈数/小时。
+  * 每圈期望 Marks = Σ(Quantity × Chance) + Jumping DifficultyMetBonus 的额外数量期望；
+    期望 Marks/小时 = 每圈期望 × 完成圈数/小时。
 """
 import argparse
 import json
@@ -218,9 +223,23 @@ for _c in COURSES:
         _path["_primary"] = max(_cnt, key=_cnt.get) if _cnt else None
 
 
+def tech_bonus_value(tech, stat):
+    """读取技术的 DifficultyMetBonuses 数值；没有则返回 0。"""
+    if not tech or tech not in TECHNIQUES:
+        return 0.0
+    for b in TECHNIQUES[tech].get("DifficultyMetBonuses") or []:
+        if b.get("Stat", {}).get("Name") == stat:
+            return float(b.get("Value", 0.0))
+    return 0.0
+
+
 def success_chance(ob, tech_levels):
     if ob["trap"]:
-        return TRAP_BASE
+        s = TRAP_BASE
+        # Balancing: Trap success +15% if Obstacle Difficulty <= Balancing Technique Level
+        if tech_levels.get("Balancing", 1) >= ob["difficulty"]:
+            s += tech_bonus_value("Balancing", "FlatTrapSuccessChance")
+        return max(0.0, min(TRAP_CAP, s))
     if not ob["tech"]:
         return 0.6
     lv = tech_levels.get(ob["tech"], 1)
@@ -235,10 +254,25 @@ def repeat_chance(ob, tech_levels):
     if ob["tech"] != "Climbing":
         return 0.0
     if tech_levels.get("Climbing", 1) >= ob["difficulty"]:
-        for b in ob["tech_bonus"]:
-            if b["Stat"]["Name"] == "RepeatFailedObstacleChance":
-                return b["Value"]
+        return tech_bonus_value("Climbing", "RepeatFailedObstacleChance")
     return 0.0
+
+
+def skip_chance(ob, tech_levels):
+    """Rappelling 在难度达标时 +10% 跳过当前障碍。"""
+    if ob["tech"] != "Rappelling":
+        return 0.0
+    if tech_levels.get("Rappelling", 1) >= ob["difficulty"]:
+        return max(0.0, tech_bonus_value("Rappelling", "SkipObstacleChance"))
+    return 0.0
+
+
+def obstacle_interval(ob, tech_levels):
+    """Evading 在难度达标时减少当前障碍 interval。"""
+    t = ob["interval"]
+    if ob["tech"] == "Evading" and tech_levels.get("Evading", 1) >= ob["difficulty"]:
+        t *= 1.0 + tech_bonus_value("Evading", "PercentInterval")
+    return max(0.0, t)
 
 
 def path_stats(path, tech_levels):
@@ -246,30 +280,61 @@ def path_stats(path, tech_levels):
     n = len(obs)
     ss = [success_chance(o, tech_levels) for o in obs]
     rs = [repeat_chance(o, tech_levels) for o in obs]
-    # E_i = t_i + (1-s_i)·[(1-r_i)·E_0 + r_i·E_i] + s_i·E_{i+1}
-    # 记 E_i = a_i + b_i·E_0，则 E_0 = a_0 / (1 - b_0)
+    qs = [skip_chance(o, tech_levels) for o in obs]
+    ts = [obstacle_interval(o, tech_levels) for o in obs]
+    # 有 SkipObstacleChance 时：跳过障碍不耗时、不计失败，直接前进
+    # E_i = (1-q)t + (1-q)(1-s)[(1-r)E0 + rEi] + [q+(1-q)s]E_{i+1}
+    ss_eff = [qs[i] + (1.0 - qs[i]) * ss[i] for i in range(n)]
     a = b = 0.0
     for i in range(n - 1, -1, -1):
-        denom = 1.0 - (1.0 - ss[i]) * rs[i]
-        a = (obs[i]["interval"] + ss[i] * a) / denom
-        b = ((1.0 - ss[i]) * (1.0 - rs[i]) + ss[i] * b) / denom
+        q = qs[i]
+        s = ss[i]
+        denom = 1.0 - (1.0 - q) * (1.0 - s) * rs[i]
+        a = ((1.0 - q) * ts[i] + ss_eff[i] * a) / denom
+        b = ((1.0 - q) * (1.0 - s) * (1.0 - rs[i]) + ss_eff[i] * b) / denom
     e = a / (1.0 - b) if b < 1.0 else float("inf")
     if not math.isfinite(e):
         e = 1e12
     xp = path["BaseExperience"]
     laps_per_h = 3600.0 / e if e > 0 else 0.0
     txp = path["BaseTechniqueExperience"]
+
+    # Jumping: 每个达标 Jumping 障碍让 Agility Mark 基础数量 +1（按当前 path 的 Mark 概率折算）
+    jump_count = sum(
+        1 for o in obs
+        if o["tech"] == "Jumping" and tech_levels.get("Jumping", 1) >= o["difficulty"]
+    )
+    mark_chance = sum(
+        float(p.get("Chance", 0.0))
+        for p in path.get("RandomObstacleProducts") or []
+        if short(p.get("Item")) == "AgilityMark"
+    )
+    jump_bonus = jump_count * mark_chance * tech_bonus_value("Jumping", "FlatObstacleRewardQuantity")
+
     return {
         "E": e,
-        "total_interval": sum(o["interval"] for o in obs),
+        "total_interval": sum(ts),
         "success": ss,
-        "overall": math.prod(ss),
+        "overall": math.prod(ss_eff),
         "xph": xp * laps_per_h,
         "txp_per_lap": txp,
         "txph": txp * laps_per_h,
         "laps_per_h": laps_per_h,
         "damage": max(o["damage"] for o in obs),
-        "laps_to_complete_p": math.prod(ss),
+        "laps_to_complete_p": math.prod(ss_eff),
+        "jump_mark_bonus": jump_bonus,
+        "balancing_trap_bonus": [
+            tech_levels.get("Balancing", 1) >= o["difficulty"]
+            for o in obs if o["trap"]
+        ],
+        "evading_interval_bonus": [
+            o["tech"] == "Evading" and tech_levels.get("Evading", 1) >= o["difficulty"]
+            for o in obs
+        ],
+        "rappelling_skip_bonus": [
+            o["tech"] == "Rappelling" and tech_levels.get("Rappelling", 1) >= o["difficulty"]
+            for o in obs
+        ],
     }
 
 
@@ -286,7 +351,7 @@ def path_mark_products(path):
 def mark_stats(path, tech_levels):
     """在 path_stats 基础上补上每圈期望与每小时期望 Agility Marks。"""
     st = path_stats(path, tech_levels)
-    st["marks_per_lap"] = path_mark_products(path)
+    st["marks_per_lap"] = path_mark_products(path) + st.get("jump_mark_bonus", 0.0)
     st["marks_per_h"] = st["marks_per_lap"] * st["laps_per_h"]
     return st
 
