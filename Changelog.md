@@ -8,6 +8,13 @@ Melvor2Helper 使用 Semantic Versioning：`Major.Minor.Patch`。
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-18
+
+### Added
+- 「升级规划」新增 `Herblore` 页签：展示当前库存路线、材料充足时的参考路线，以及当前已解锁配方清单。
+- 库存路线按当前银行、金币补瓶与现磨骨粉计算，展示灌装次数、XP/灌、XP/h、补瓶/磨骨时长、本段 XP 与耗时。
+- 配方与路线会同时检查 Herblore 等级、`HerbloreItemGained` 累计获得统计与已购买研究（如 `SuperPotionResearch`），并模拟路线中药水产出带来的后续解锁。
+
 ## [1.17.0] - 2026-12-18
 
 ### Added

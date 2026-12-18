@@ -33,12 +33,12 @@
 | `mastery_data.py` | Runecrafting Mastery Guild 任务与 `RunecraftingItemGained` 统计解析、最快任务组合 |
 | `rare_items_data.py` | 稀有物品来源：树种、花种、Map to Ashen Lands / Dense Cave，以及按非战斗技能分组的装备加成与来源 |
 | `astrology_data.py` | 星座图鉴数据：所有星座的 Minor / Major 节点、效果文本、解锁条件与当前解锁状态 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting） + Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore） + Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排；规划覆盖 65→99 |
-| `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排 |
+| `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排；检查等级、累计获得统计与已购研究，供给页面「升级规划 → Herblore」 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
 | `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排；并提供 Agility Mark 每圈/每小时期望计算，供页面「升级规划 → Agility」使用 |

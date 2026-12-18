@@ -2,6 +2,9 @@
 
 > 配套脚本：`python -I herblore_plan.py --target 60`
 > 数据：`MelvorBase.json` + `save_decoded.bin`（2026-12-01 22:22 存档）
+>
+> 页面入口：**升级规划 → Herblore**（当前库存路线 / 材料充足参考路线 / 当前已解锁配方）。
+> 规划会同时检查 Herblore 等级、`HerbloreItemGained` 累计获得统计与已购买研究（如 `SuperPotionResearch`）。
 
 ---
 

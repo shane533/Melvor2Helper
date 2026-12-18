@@ -850,6 +850,25 @@ def main():
     except Exception as exc:
         runecrafting_plan_data["error"] = str(exc)
 
+    # ---- Herblore 升级规划（当前库存路线 + 材料充足参考路线） ----
+    herblore_plan_data = {
+        "error": None, "start_xp": 0.0, "start_level": 1, "target": 99,
+        "gold": 0,
+        "stock": {"steps": [], "xp": 0.0, "seconds": 0.0, "reached": 1,
+                  "complete": False, "gold_left": 0},
+        "theory": {"steps": [], "xp": 0.0, "seconds": 0.0, "reached": 1,
+                   "complete": False},
+        "recipes": [], "recipe_total": 0,
+    }
+    try:
+        import herblore_plan as hp
+        hb_xp = skills.get("Herblore", (0.0, 1))[0]
+        herblore_plan_data = hp.build_page_data(
+            b, hp.load_recipes(), bank, header.get("gp", 0), hb_xp,
+            purchased_ids, target=99, top=20)
+    except Exception as exc:
+        herblore_plan_data["error"] = str(exc)
+
     # ---- 星座图鉴（全部星座 / Minor / Major 节点） ----
     astrology_catalog = {"error": None, "constellations": [], "total_nodes": 0,
                          "unlocked_nodes": 0, "minor_nodes": 0, "major_nodes": 0}
@@ -893,6 +912,8 @@ def main():
         "agility_best": (agility_plan_data["best"] or {}).get("path_id"),
         "runecrafting_level": runecrafting_plan_data["start_level"],
         "runecrafting_xp": runecrafting_plan_data["start_xp"],
+        "herblore_level": herblore_plan_data["start_level"],
+        "herblore_xp": herblore_plan_data["start_xp"],
     }
 
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
@@ -906,6 +927,7 @@ def main():
     crafting_json = json.dumps(crafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
     agility_json = json.dumps(agility_plan_data, ensure_ascii=False).replace("</", "<\\/")
     runecrafting_json = json.dumps(runecrafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    herblore_json = json.dumps(herblore_plan_data, ensure_ascii=False).replace("</", "<\\/")
     astrology_json = json.dumps(astrology_catalog, ensure_ascii=False).replace("</", "<\\/")
     rare_items_json = json.dumps(rare_items, ensure_ascii=False).replace("</", "<\\/")
 
@@ -919,6 +941,7 @@ def main():
             .replace("__CRAFTING__", crafting_json)
             .replace("__AGILITY__", agility_json)
             .replace("__RUNECRAFTING__", runecrafting_json)
+            .replace("__HERBLORE__", herblore_json)
             .replace("__ASTROLOGY__", astrology_json)
             .replace("__RAREITEMS__", rare_items_json)
             .replace("__META__", meta_json))
@@ -1355,6 +1378,10 @@ TEMPLATE = r"""<!DOCTYPE html>
           Runecrafting
           <small>当前 → 99</small>
         </button>
+        <button class="plan-entry" type="button" data-plan="herblore">
+          Herblore
+          <small>库存路线 / 材料充足路线</small>
+        </button>
       </aside>
       <div class="plan-content">
         <div id="plan-crafting" class="plan-pane active">
@@ -1625,6 +1652,80 @@ TEMPLATE = r"""<!DOCTYPE html>
             Runecrafting 的 MasteryGuild rank 门槛配方默认未纳入；任务/特殊地点配方同样未纳入。
           </div>
         </div>
+        <div id="plan-herblore" class="plan-pane">
+          <div class="plan-title">
+            <h2>Herblore 升级规划</h2>
+            <span class="plan-hint">库存路线使用当前银行；材料充足路线只看配方速度。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="hbLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="hbXp">—</div></div>
+            <div class="card"><div class="k">距 99 级</div><div class="v" id="hbRemain">—</div></div>
+            <div class="card"><div class="k">库存路线到达</div><div class="v" id="hbStockReached">—</div></div>
+            <div class="card"><div class="k">库存路线耗时</div><div class="v" id="hbStockTime">—</div></div>
+            <div class="card"><div class="k">材料充足路线耗时</div><div class="v" id="hbTheoryTime">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>当前库存路线</h2>
+                <div class="sub">使用当前库存、金币补 Pack of Vials 与现磨骨粉；按 XP/灌装贪心选择已解锁配方，材料用尽处停止。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="herbloreStockTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">灌装</th><th class="num">XP/灌</th><th class="num">本段 XP/h</th><th class="num">补瓶/磨骨</th><th class="num">本段 XP</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="herbloreStockFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>材料充足时的路线（仅计酿造）</h2>
+                <div class="sub">忽略库存与材料采集时间，按当前解锁条件模拟；用于确定材料补齐后优先做什么。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="herbloreTheoryTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">灌装</th><th class="num">XP/灌</th><th class="num">XP/h</th><th class="num">本段 XP</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="herbloreTheoryFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>当前已解锁配方</h2>
+                <div class="sub">已满足等级、累计获得统计与已购研究；按 XP/h 排序，显示前 20。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="herbloreRecipeTable">
+                <thead><tr>
+                  <th>Lv</th><th>配方</th><th class="num">XP/灌</th><th class="num">秒/灌</th><th class="num">XP/h</th><th class="num">库存可灌装</th><th>材料</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="herbloreRecipeFoot"></div>
+          </section>
+
+          <div class="plan-note">
+            口径：每次灌装结算一次 BaseExperience；每批最多 10 次灌装，所以每次灌装摊时 = (Preparing + Heating + Stirring + 10 × Bottling) / 10。
+            库存路线会按需用金币补 Pack of Vials（每批 20 包、10 金、8 秒），并把 BigBone / Bone / LargeBone 磨成 CrushedBone；
+            未计入装备、药水、占星、精通等全局加成。配方解锁同时检查 Herblore 等级、累计获得统计与已购买研究。
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1724,6 +1825,7 @@ const QUESTS = __QUESTS__;
 const CRAFTING_PLAN = __CRAFTING__;
 const AGILITY_PLAN = __AGILITY__;
 const RUNECRAFTING_PLAN = __RUNECRAFTING__;
+const HERBLORE_PLAN = __HERBLORE__;
 const ASTROLOGY = __ASTROLOGY__;
 const RARE_ITEMS = __RAREITEMS__;
 const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
@@ -2256,6 +2358,79 @@ function renderRunecraftingPlan() {
   $("#runecraftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
 }
 
+function renderHerblorePlan() {
+  const p = HERBLORE_PLAN || {};
+  const stock = p.stock || {};
+  const theory = p.theory || {};
+  const startXp = Number(p.start_xp || 0);
+  const targetXp = Number(XP_CURVE[98] || 0);
+  const remain = Math.max(0, targetXp - startXp);
+  $("#hbLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#hbXp").textContent = fmt(Math.floor(startXp));
+  $("#hbRemain").textContent = fmt(Math.ceil(remain));
+  $("#hbStockReached").textContent = stock.reached != null ? `Lv ${stock.reached}` : "—";
+  $("#hbStockTime").textContent = fmtDur(Number(stock.seconds || 0));
+  $("#hbTheoryTime").textContent = fmtDur(Number(theory.seconds || 0));
+
+  if (p.error) {
+    for (const id of ["#hbLevel", "#hbXp", "#hbRemain", "#hbStockReached", "#hbStockTime", "#hbTheoryTime"]) {
+      $(id).textContent = "—";
+    }
+    $("#herbloreStockTable tbody").innerHTML = `<tr><td colspan="8" class="muted">Herblore 规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#herbloreTheoryTable tbody").innerHTML = '<tr><td colspan="7" class="muted">—</td></tr>';
+    $("#herbloreRecipeTable tbody").innerHTML = '<tr><td colspan="7" class="muted">—</td></tr>';
+    $("#herbloreStockFoot").textContent = "请检查 herblore_plan.py 与存档。";
+    $("#herbloreTheoryFoot").textContent = "";
+    $("#herbloreRecipeFoot").textContent = "";
+    return;
+  }
+
+  const levelRange = (a, b) => a === b ? `${a}` : `${a}–${b}`;
+  const stockSteps = stock.steps || [];
+  $("#herbloreStockTable tbody").innerHTML = stockSteps.length ? stockSteps.map(s => `<tr>
+    <td>${levelRange(s.start, s.end)}</td>
+    <td class="name">${esc(s.name || s.recipe)}<div class="meta">${esc(s.recipe)}</div></td>
+    <td class="num">${fmt(s.times)}</td>
+    <td class="num">${fmt(s.xp_per)}</td>
+    <td class="num">${fmt(Math.round(s.xph || 0))}</td>
+    <td class="num">${fmtDur(Number(s.prep_seconds || 0))}</td>
+    <td class="num">${fmt(Math.floor(s.gain || 0))}</td>
+    <td class="num">${fmtDur(Number(s.total_seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前库存不足以支撑任何已解锁配方；可参考下方材料充足路线。</td></tr>';
+  const stockLeft = Math.max(0, targetXp - (startXp + Number(stock.xp || 0)));
+  const stockHead = stock.complete
+    ? `库存路线完成：${fmt(Math.floor(stock.xp || 0))} XP / ${fmtDur(Number(stock.seconds || 0))} → Lv ${stock.reached || "—"}`
+    : `库存路线：${fmt(Math.floor(stock.xp || 0))} XP / ${fmtDur(Number(stock.seconds || 0))} → Lv ${stock.reached || "—"}；材料用尽，距 99 还差 ${fmt(Math.ceil(stockLeft))} XP`;
+  $("#herbloreStockFoot").textContent = `${stockHead}。金币剩余 ${fmt(stock.gold_left || 0)}；已过滤尚未解锁的配方。`;
+
+  const theorySteps = theory.steps || [];
+  $("#herbloreTheoryTable tbody").innerHTML = theorySteps.length ? theorySteps.map(s => `<tr>
+    <td>${levelRange(s.start, s.end)}</td>
+    <td class="name">${esc(s.name || s.recipe)}<div class="meta">${esc(s.recipe)}</div></td>
+    <td class="num">${fmt(s.times)}</td>
+    <td class="num">${fmt(s.xp_per)}</td>
+    <td class="num">${fmt(Math.round(s.xph || 0))}</td>
+    <td class="num">${fmt(Math.floor(s.gain || 0))}</td>
+    <td class="num">${fmtDur(Number(s.total_seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="7" class="muted">当前没有可用的 Herblore 路线。</td></tr>';
+  const theoryLeft = Math.max(0, targetXp - (startXp + Number(theory.xp || 0)));
+  $("#herbloreTheoryFoot").textContent = theory.complete
+    ? `材料充足路线：${fmtDur(Number(theory.seconds || 0))} → Lv ${theory.reached || "—"}；仅计酿造，未计材料采集/备料时间。`
+    : `材料充足路线到达 Lv ${theory.reached || "—"}；距 99 还差 ${fmt(Math.ceil(theoryLeft))} XP。`;
+
+  const recipes = p.recipes || [];
+  $("#herbloreRecipeTable tbody").innerHTML = recipes.length ? recipes.map(r => `<tr>
+    <td>Lv ${r.level}</td>
+    <td class="name">${esc(r.name || r.id)}<div class="meta">${esc(r.id)}</div></td>
+    <td class="num">${fmt(r.xp)}</td>
+    <td class="num">${Number(r.seconds || 0).toFixed(1)}s</td>
+    <td class="num">${fmt(Math.round(r.xph || 0))}</td>
+    <td class="num">${fmt(r.stock || 0)}</td>
+    <td>${(r.ings || []).map(([name, qty]) => `<span class="qmat">${esc(name)} ×${fmt(qty)}</span>`).join("")}</td>
+  </tr>`).join("") : '<tr><td colspan="7" class="muted">当前没有已解锁配方。</td></tr>';
+  $("#herbloreRecipeFoot").textContent = `显示前 ${recipes.length} / ${p.recipe_total || 0} 个已解锁配方；库存可灌装按当前银行、金币可补的 Pack of Vials 与可磨的骨头折算。`;
+}
+
 let astroSelectedId = null;
 
 function astroNodeCard(n, titlePrefix) {
@@ -2482,6 +2657,7 @@ renderAgilityPlan();
 renderAgilityLevelPlan();
 renderRunecraftingPlan();
 renderRunecraftingMastery();
+renderHerblorePlan();
 renderAstrology();
 renderRareItems();
 buildBankTagFilter();
