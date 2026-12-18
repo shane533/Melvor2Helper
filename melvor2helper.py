@@ -1138,10 +1138,15 @@ TEMPLATE = r"""<!DOCTYPE html>
   .rare-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .rare-name { font-weight: 650; }
   .rare-stock { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .rare-state-owned { color: var(--ok); font-weight: 600; }
+  .rare-state-missing { color: var(--muted); }
+  .card .k.status-owned { color: var(--ok); }
   .rare-sources { margin: 8px 0 0; padding-left: 17px; }
   .rare-sources li { margin: 4px 0; font-size: 12.5px; color: #374151; }
   .rare-type { display: inline-block; border: 1px solid var(--line); background: #f9fafb; color: #4b5563;
     border-radius: 999px; padding: 1px 7px; font-size: 11px; margin-right: 4px; }
+  .light-badge { display: inline-block; border: 1px solid #fde68a; background: #fffbeb; color: var(--warn);
+    border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 650; margin-right: 4px; }
   .rare-use { color: var(--muted); font-size: 11.5px; margin-top: 6px; }
   .rare-bonus { color: #374151; font-size: 12px; margin-top: 7px; line-height: 1.5; }
   .rare-slot { margin: 12px 0 6px; font-size: 14px; color: #374151; }
@@ -1311,12 +1316,14 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div id="tab-rare" class="tab-panel">
     <div class="plan-title">
       <h2>稀有物品来源</h2>
-      <span class="plan-hint">树种、花种、特殊地图的来源；左侧按非战斗技能列出加成该技能的装备来源。</span>
+      <span class="plan-hint">种子、花种、特殊地图、非战斗技能装备、战斗掉落与光照物品来源。</span>
     </div>
     <div class="rare-layout">
       <aside class="rare-side">
         <div class="plan-side-title">稀有物品来源</div>
         <button class="rare-entry active" type="button" data-rare="overview">种子与特殊地图<small>树种 / 花种 / 地图</small></button>
+        <button class="rare-entry" type="button" data-rare="combat">战斗掉落<small>未获取稀有物品 / 战斗等级</small></button>
+        <button class="rare-entry" type="button" data-rare="light">光照物品<small>FlatLight / 全部来源</small></button>
         <div class="plan-side-title" style="margin-top:8px;">非战斗技能装备</div>
         <div id="rareSkillEntries"></div>
       </aside>
@@ -1344,6 +1351,53 @@ TEMPLATE = r"""<!DOCTYPE html>
             <div id="rareMaps" class="rare-list"></div>
           </section>
           <div class="plan-note" id="rareFoot"></div>
+        </div>
+        <div id="rarePaneCombat" class="rare-pane">
+          <div class="plan-title">
+            <h2>战斗掉落</h2>
+            <span class="plan-hint">按战斗等级升序；只列掉落中包含当前尚未获取稀有物品的怪物。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">符合条件的怪物</div><div class="v" id="rareCombatMonsterCount">—</div></div>
+            <div class="card"><div class="k">涉及的未获取稀有物品</div><div class="v" id="rareCombatItemCount">—</div></div>
+            <div class="card"><div class="k">最低战斗等级</div><div class="v" id="rareCombatMinLevel">—</div></div>
+            <div class="card"><div class="k">最高战斗等级</div><div class="v" id="rareCombatMaxLevel">—</div></div>
+          </div>
+          <div class="toolbar" style="margin: 8px 0 10px;">
+            <input id="rareCombatSearch" type="search" placeholder="搜索怪物 / 稀有物品 / 区域…">
+          </div>
+          <div class="plan-table-wrap">
+            <table id="rareCombatTable">
+              <thead><tr>
+                <th class="num">战斗等级</th><th>怪物</th><th>出现区域 / 副本</th><th>未获取的稀有掉落</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="foot" id="rareCombatFoot"></div>
+          <div class="plan-note">
+            “未获取”按存档的 BankItemFound 累计获得统计判断，不是当前银行库存；已获得后消耗或种植的物品仍算已获取。
+            战斗等级按怪物姿态计算：近战 = floor(0.325×Attack + 0.325×Strength + 0.25×Defence)，
+            远程 = floor(0.4875×Ranged + 0.25×Defence)，魔法 = floor(0.4875×Magic + 0.25×Defence)。
+            掉率为每次击杀的稀有物品掉率。
+          </div>
+        </div>
+        <div id="rarePaneLight" class="rare-pane">
+          <div class="plan-title">
+            <h2>光照物品</h2>
+            <span class="plan-hint">全部带 FlatLight 加成的物品，按光照强度降序；显示全部来源。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">光照物品</div><div class="v" id="rareLightCount">—</div></div>
+            <div class="card"><div class="k status-owned">已获取</div><div class="v" id="rareLightOwned">—</div></div>
+            <div class="card"><div class="k">未获取</div><div class="v" id="rareLightMissing">—</div></div>
+            <div class="card"><div class="k">最高光照</div><div class="v" id="rareLightMax">—</div></div>
+          </div>
+          <div class="toolbar" style="margin: 8px 0 10px;">
+            <input id="rareLightSearch" type="search" placeholder="搜索物品 / 槽位 / 来源…">
+          </div>
+          <div id="rareLightList" class="rare-list"></div>
+          <div class="plan-note" id="rareLightFoot"></div>
         </div>
         <div id="rarePaneSkill" class="rare-pane">
           <div class="sec-head">
@@ -2546,6 +2600,23 @@ function rareEquipCard(it) {
   </div>`;
 }
 
+function lightCard(it) {
+  const search = [
+    it.name, it.id, it.slot || "", it.light || 0,
+    ...(it.sources || []).map(s => `${s.type} ${s.source} ${s.detail || ""}`),
+  ].join(" ").toLowerCase();
+  return `<div class="rare-card" data-search="${esc(search)}">
+    <div class="rare-head">
+      <span class="rare-name">${esc(it.name)}</span>
+      <span class="light-badge">光照 +${fmt(it.light || 0)}</span>
+      ${it.slot ? `<span class="rare-type">${esc(it.slot)}</span>` : ""}
+      <span class="astro-id">${esc(it.id)}</span>
+      <span class="rare-stock"><span class="${it.found ? "rare-state-owned" : "rare-state-missing"}">${it.found ? "已获取" : "未获取"}</span> · 库存 ${fmt(it.qty || 0)}</span>
+    </div>
+    ${rareSourceList(it)}
+  </div>`;
+}
+
 function rareFilterSkill() {
   const q = ($("#rareEquipSearch").value || "").trim().toLowerCase();
   document.querySelectorAll("#rareSkillList .rare-card").forEach(el => {
@@ -2586,9 +2657,92 @@ function renderRareSkill(skill) {
 function rareSelect(value) {
   document.querySelectorAll(".rare-entry").forEach(x => x.classList.toggle("active", x.dataset.rare === value));
   const overview = value === "overview";
+  const combat = value === "combat";
+  const light = value === "light";
   $("#rarePaneOverview").classList.toggle("active", overview);
-  $("#rarePaneSkill").classList.toggle("active", !overview);
-  if (!overview) renderRareSkill(value);
+  $("#rarePaneSkill").classList.toggle("active", !overview && !combat && !light);
+  $("#rarePaneCombat").classList.toggle("active", combat);
+  $("#rarePaneLight").classList.toggle("active", light);
+  if (combat) renderRareCombat();
+  else if (light) renderRareLight();
+  else if (!overview) renderRareSkill(value);
+}
+
+function renderRareCombat() {
+  const p = RARE_ITEMS || {};
+  const rows = p.combat_drops || [];
+  if (p.error) {
+    $("#rareCombatMonsterCount").textContent = "—";
+    $("#rareCombatItemCount").textContent = "—";
+    $("#rareCombatMinLevel").textContent = "—";
+    $("#rareCombatMaxLevel").textContent = "—";
+    $("#rareCombatTable tbody").innerHTML = `<tr><td colspan="4" class="muted">稀有物品数据生成失败：${esc(p.error)}</td></tr>`;
+    $("#rareCombatFoot").textContent = "";
+    return;
+  }
+  const itemIds = new Set();
+  rows.forEach(r => (r.drops || []).forEach(d => itemIds.add(d.id)));
+  const levels = rows.map(r => Number(r.combat_level)).filter(Number.isFinite);
+  $("#rareCombatMonsterCount").textContent = fmt(rows.length);
+  $("#rareCombatItemCount").textContent = fmt(itemIds.size);
+  $("#rareCombatMinLevel").textContent = levels.length ? fmt(Math.min(...levels)) : "—";
+  $("#rareCombatMaxLevel").textContent = levels.length ? fmt(Math.max(...levels)) : "—";
+
+  const q = ($("#rareCombatSearch").value || "").trim().toLowerCase();
+  const visible = rows.filter(r => {
+    if (!q) return true;
+    const hay = [
+      r.name, r.id, r.style,
+      ...(r.locations || []).flatMap(l => [l.name, l.kind]),
+      ...(r.drops || []).flatMap(d => [d.name, d.id, d.category, d.chance_text, d.qty_text]),
+    ].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  $("#rareCombatTable tbody").innerHTML = visible.length ? visible.map(r => `<tr>
+    <td class="num"><b>${fmt(r.combat_level)}</b></td>
+    <td class="name">${esc(r.name)}<div class="meta">${esc(r.id)} · ${esc(r.style || "?")}</div></td>
+    <td>${(r.locations || []).map(l => `<span class="pill">${esc(l.kind)} · ${esc(l.name)}</span>`).join("") || '<span class="muted">—</span>'}</td>
+    <td>${(r.drops || []).map(d => `<div class="rare-head" style="margin:4px 0;align-items:baseline;">
+      <span class="rare-name">${esc(d.name)}</span>
+      <span class="rare-type">${esc(d.category || "稀有物品")}</span>
+      <span class="rare-stock">${esc(d.chance_text || "")}${d.qty_text ? ` · ${esc(d.qty_text)}` : ""}</span>
+    </div>`).join("")}</td>
+  </tr>`).join("") : '<tr><td colspan="4" class="muted">当前没有符合条件的怪物。</td></tr>';
+  $("#rareCombatFoot").textContent = `显示 ${visible.length} / ${rows.length} 只怪物，涉及 ${itemIds.size} 件当前尚未获取的稀有物品；按战斗等级升序。`;
+}
+
+function renderRareLight() {
+  const p = RARE_ITEMS || {};
+  const items = p.light_items || [];
+  if (p.error) {
+    for (const id of ["#rareLightCount", "#rareLightOwned", "#rareLightMissing", "#rareLightMax"]) {
+      $(id).textContent = "—";
+    }
+    $("#rareLightList").innerHTML = `<div class="muted">光照物品数据生成失败：${esc(p.error)}</div>`;
+    $("#rareLightFoot").textContent = "";
+    return;
+  }
+  const owned = items.filter(it => it.found).length;
+  $("#rareLightCount").textContent = fmt(items.length);
+  $("#rareLightOwned").textContent = fmt(owned);
+  $("#rareLightMissing").textContent = fmt(items.length - owned);
+  $("#rareLightMax").textContent = items.length
+    ? fmt(Math.max(...items.map(it => Number(it.light) || 0)))
+    : "—";
+
+  const q = ($("#rareLightSearch").value || "").trim().toLowerCase();
+  const visible = items.filter(it => {
+    if (!q) return true;
+    const hay = [
+      it.name, it.id, it.slot || "", it.light || 0, it.found ? "已获取" : "未获取",
+      ...(it.sources || []).map(s => `${s.type} ${s.source} ${s.detail || ""}`),
+    ].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  $("#rareLightList").innerHTML = visible.length
+    ? visible.map(lightCard).join("")
+    : '<div class="muted">当前没有符合条件的光照物品。</div>';
+  $("#rareLightFoot").innerHTML = `显示 ${visible.length} / ${items.length} 件光照物品；<span class="rare-state-owned">已获取 ${owned}</span>，<span class="rare-state-missing">未获取 ${items.length - owned}</span>。口径：光照强度为 FlatLight 加成之和；来源按游戏数据扫描（制作、点燃、升级、战斗、偷窃、狩猎、钓鱼、任务、赏金铁砧等）。`;
 }
 
 function renderRareItems() {
@@ -2660,6 +2814,8 @@ renderRunecraftingMastery();
 renderHerblorePlan();
 renderAstrology();
 renderRareItems();
+renderRareCombat();
+renderRareLight();
 buildBankTagFilter();
 renderBank();
 buildCategoryFilter();
@@ -2703,6 +2859,8 @@ $("#astroSearch").addEventListener("input", renderAstroNodes);
 $("#astroFilter").addEventListener("change", renderAstroNodes);
 $("#rareSearch").addEventListener("input", renderRareItems);
 $("#rareEquipSearch").addEventListener("input", rareFilterSkill);
+$("#rareCombatSearch").addEventListener("input", renderRareCombat);
+$("#rareLightSearch").addEventListener("input", renderRareLight);
 document.querySelectorAll(".plan-entry").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll(".plan-entry").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".plan-pane").forEach(p => p.classList.toggle("active", p.id === "plan-" + b.dataset.plan));
