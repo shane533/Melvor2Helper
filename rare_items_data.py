@@ -6,7 +6,7 @@ Sections:
 - flower seeds
 - special maps
 - non-combat skill equipment sources
-- combat drops with rare items the save has not acquired yet
+- combat drops with rare items / combat-only combat equipment the save has not acquired yet
 - all items with FlatLight and their sources
 """
 import math
@@ -246,10 +246,17 @@ def build_rare_items_data(b, objs, items, bank, raw=None, non_combat_skills=None
     target.update(map_ids)
     target.update(equip_targets)
     light_targets = {iid for iid, it in items.items() if light_entries(it)}
-    scan_target = target | light_targets
+    equip_candidates = {
+        iid for iid, it in items.items()
+        if ("MelvorBase:Equipment" in (it.get("Capabilities") or {})
+            or "MelvorBase:Weapon" in (it.get("Capabilities") or {}))
+        and "Combat" in {
+            short(t.get("BankTag")) for t in it.get("BankTags") or []
+        }
+    }
+    scan_target = target | light_targets | equip_candidates
 
     found = parse_stat_dict(b, "BankItemFound")
-    unacquired = {iid for iid in target if found.get(iid, 0) <= 0}
     item_category = {}
     for iid in tree_ids:
         item_category[iid] = "树种"
@@ -449,6 +456,20 @@ def build_rare_items_data(b, objs, items, bank, raw=None, non_combat_skills=None
                 ch = tchance * float(p.get("Weight", 0) or 0) / total
                 add(iid, "Dungeon", r.get("DisplayName") or r.get("Id"), None,
                     "副本奖励约 %s" % _pct(ch))
+
+    # Combat-only combat equipment: combat-tagged gear whose only acquisition
+    # path is combat (enemy drops and/or dungeon rewards).
+    combat_source_types = {"Combat", "Dungeon"}
+    combat_only_targets = set()
+    for iid in equip_candidates:
+        types = {s["type"] for s in sources.get(iid, [])}
+        if types and types <= combat_source_types:
+            combat_only_targets.add(iid)
+            item_category.setdefault(iid, "战斗装备")
+    combat_targets = target | combat_only_targets
+    unacquired = {
+        iid for iid in combat_targets if found.get(iid, 0) <= 0
+    }
 
     # Map usage from AgilityCourse requirements
     usage = defaultdict(list)

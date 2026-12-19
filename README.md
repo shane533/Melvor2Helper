@@ -31,13 +31,15 @@
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
 | `mastery_data.py` | Runecrafting Mastery Guild 任务与 `RunecraftingItemGained` 统计解析、最快任务组合 |
-| `rare_items_data.py` | 稀有物品来源：树种、花种、Map to Ashen Lands / Dense Cave、按非战斗技能分组的装备加成与来源、按战斗等级排序的未获取稀有物品战斗掉落，以及全部 FlatLight 光照物品及来源 |
+| `mastery_plan.py` | **专精规划**：读取 MasteryGuild 存档任务进度，计算 Woodcutting / Fishing / Mining 各阶级节点与推进路线；首批三技能 |
+| `rare_items_data.py` | 稀有物品来源：树种、花种、Map to Ashen Lands / Dense Cave、按非战斗技能分组的装备加成与来源、按战斗等级排序的未获取稀有物品战斗掉落（含仅能通过战斗获取的战斗装备），以及全部 FlatLight 光照物品及来源 |
 | `astrology_data.py` | 星座图鉴数据：所有星座的 Minor / Major 节点、效果文本、解锁条件与当前解锁状态 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore） + Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore / Fletching） + 专精规划（Woodcutting / Fishing / Mining） + Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排；规划覆盖 65→99 |
+| `fletching_plan.py` | **Fletching（弓匠）升级规划**：按 Fletching 配方列表计算材料获取 + 制作的综合最优路线，并评估库存加速；供给页面「升级规划 → Fletching」 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排；检查等级、累计获得统计与已购研究，供给页面「升级规划 → Herblore」 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
@@ -57,10 +59,12 @@
 python3 -I extract_melvor_data.py          # 重新提取 MelvorBase.json
 python3 -I fishing_plan.py                 # 钓鱼表格 + 最优路线
 python3 -I melvor2helper.py               # 生成 Melvor2Helper 交互页面
+python3 -I mastery_plan.py --bin save_decoded.bin # 专精规划：三采集技能节点路线（命令行查看）
 python3 -I melvor2helper_server.py --open # 启动本地服务器并打开 Melvor2Helper
 python3 -I beastcrafting_plan.py --bin save_decoded.bin --target 60  # Beastcrafting：当前存档 → 60
 python3 -I combat_calc.py                  # 战斗：每只怪的安全性/XP/h 排名
 python3 -I crafting_plan.py --target 99    # Crafting：按当前库存排 99 级
+python3 -I fletching_plan.py --bin save_decoded.bin # Fletching（弓匠）：综合最优路线 + 库存加速
 python3 -I mining_plan.py --bin save_decoded.bin  # Mining：按当前装备排 74→99
 python3 -I cooking_plan.py --bin save_decoded.bin # Cooking：按当前库存/装备排路线
 python3 -I agility_plan.py --bin save_decoded.bin # Agility：当前最优 path + 64→99 路线
@@ -874,3 +878,46 @@ python3 -I smithing_plan.py --all
 3. Mining 到 80 后即可挖 **Dense Coal**，产出 **Coal ×3/次**。
 
 > Mining 75→80 的路线见 `mining_plan.py --target 80` / `mining_plan.md`。
+
+## 十九、专精规划（Mastery Guild 节点，2026-12-20 补充）
+
+### 19.1 页面
+
+- 新增主页签 **专精规划**，首批子页签：**Woodcutting / Fishing / Mining**。
+- 每个技能页展示 7 个 MasteryGuild 阶级节点（Initiate → Expert）、当前点数/总点数、下一节点、各节点奖励与可展开的抵达路径。
+- 每个节点显示：目标点数、距离当前点数、预计耗时、该阶级奖励，以及从当前存档状态抵达该节点的任务事件表。
+- 路径表按事件列出动作、单步耗时、完成的 Mastery 任务、获得点数、累计点数与累计时间；下一节点的路径默认展开，其余节点按需展开。
+
+### 19.2 计算口径
+
+- 当前 Mastery 任务列表以存档 `MasteryGuild` 组件实际保存的任务为准；当前点数由已完成任务的 `Category.BasePoints` 求和。
+- 节点门槛：`ceil(存档任务总点数 × PointPercentRequired)`（100% 节点等于全部任务点数）。
+- 当前阶级取已经达到的最高门槛；各阶级奖励按数据中的 `MasteryGuildBonus` 累加。
+- 动作可用性：技能等级、工具带物品、已购商店升级、Agility 课程统计、占星事件统计；`Category=Quests` 的临时任务动作不纳入。
+- 推进方式：每步从当前可用动作中选“下一任务事件获得点数 / 到达该事件时间”最高的动作，推进到事件或下一个动作解锁等级；同时推进所有相关任务组（动作计数、物品统计、总伤害、立即砍伐、提前破岩、行动价值、等级等）。
+- 时间常量来自游戏数据与当前存档：当前装备/工具带（含当前装备药水）、已购商店升级、宠物、已激活占星节点、装备套装和当前及后续达到的专精阶级奖励。
+
+### 19.3 当前存档示例（2026-12-20 02:24 左右）
+
+| 技能 | 等级 | 当前点数 / 总点数 | 当前节点 | 下一节点 | 下一节点预计 |
+|---|---:|---:|---|---|---:|
+| Woodcutting | 83 | 128 / 413 | Skilled Woodcutter | Veteran Woodcutter（166 点） | 约 1.5 天 |
+| Fishing | 99 | 157 / 361 | Veteran Angler | Prime Angler（235 点） | 约 2.3 天 |
+| Mining | 80 | 99 / 341 | Skilled Miner | Veteran Miner（137 点） | 约 1.4 天 |
+
+这些数值随存档变化，页面每次生成会重新计算。
+
+### 19.4 限制
+
+- 路径是**事件贪心**推进结果，不是数学证明的全局最优路线。
+- 时间为期望值估算，稀有掉落按掉落率折算；实际掉落随机。
+- 当前未纳入 Agility 障碍被动、Priority Fishing 选择、鱼饵消耗；当前工具带药水按全程有效估计；不模拟未来更换装备、购买商店升级、调整占星、补药与临时任务动作。
+- 首批只支持 Woodcutting / Fishing / Mining；Runecrafting 及后续技能再迁移到该页签。
+
+### 19.5 用法
+
+```bash
+python3 -I melvor2helper.py --bin save_decoded.bin --out melvor2helper.html
+python3 -I melvor2helper_server.py --open   # 页面内点击「更新存档信息」也会重新计算
+python3 -I mastery_plan.py --bin save_decoded.bin  # 命令行查看三技能节点摘要
+```

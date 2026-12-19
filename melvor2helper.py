@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Melvor2Helper 交互式单文件 HTML（技能/背包 + Shop 升级）。
+"""生成 Melvor2Helper 交互式单文件 HTML（技能/背包、任务、规划、专精规划与 Shop 升级）。
 
 用法：
   python3 -I melvor2helper.py
@@ -869,6 +869,20 @@ def main():
     except Exception as exc:
         herblore_plan_data["error"] = str(exc)
 
+    # ---- Fletching 升级规划（综合最优优先，不默认清库存） ----
+    fletching_plan_data = {
+        "error": None, "stages": [], "boost": [], "start_xp": 0.0,
+        "start_level": 1, "target": 99, "gain": 0.0, "sec": 0.0,
+        "reached": 1,
+    }
+    try:
+        import fletching_plan as fp
+        fletching_plan_data = fp.build_page_data(
+            b, skills, bank,
+            with_astral=b.find(b"MelvorBase:HydenMajor2") >= 0)
+    except Exception as exc:
+        fletching_plan_data["error"] = str(exc)
+
     # ---- 星座图鉴（全部星座 / Minor / Major 节点） ----
     astrology_catalog = {"error": None, "constellations": [], "total_nodes": 0,
                          "unlocked_nodes": 0, "minor_nodes": 0, "major_nodes": 0}
@@ -888,11 +902,20 @@ def main():
     except Exception as exc:
         rare_items["error"] = str(exc)
 
+    # ---- 专精规划（Mastery Guild 节点路径） ----
+    mastery_plan_data = {"error": None, "skills": []}
+    try:
+        import mastery_plan as mp
+        mastery_plan_data = mp.build_mastery_plan(
+            b, raw, objs, items, bank, purchased_ids=purchased_ids)
+    except Exception as exc:
+        mastery_plan_data["error"] = str(exc)
+
     meta = {
         "save_name": header.get("name", "?"),
         "gp": int(header.get("gp", 0)),
         "slayer": int(header.get("slayer_coins", 0)),
-        "generated": "2026-12-18",
+        "generated": "2026-12-20",
         "version": VERSION,
         "total": len(rows),
         "purchased": sum(1 for r in rows if r["purchased"]),
@@ -914,6 +937,8 @@ def main():
         "runecrafting_xp": runecrafting_plan_data["start_xp"],
         "herblore_level": herblore_plan_data["start_level"],
         "herblore_xp": herblore_plan_data["start_xp"],
+        "fletching_level": fletching_plan_data["start_level"],
+        "fletching_xp": fletching_plan_data["start_xp"],
     }
 
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
@@ -928,8 +953,10 @@ def main():
     agility_json = json.dumps(agility_plan_data, ensure_ascii=False).replace("</", "<\\/")
     runecrafting_json = json.dumps(runecrafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
     herblore_json = json.dumps(herblore_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    fletching_json = json.dumps(fletching_plan_data, ensure_ascii=False).replace("</", "<\\/")
     astrology_json = json.dumps(astrology_catalog, ensure_ascii=False).replace("</", "<\\/")
     rare_items_json = json.dumps(rare_items, ensure_ascii=False).replace("</", "<\\/")
+    mastery_json = json.dumps(mastery_plan_data, ensure_ascii=False).replace("</", "<\\/")
 
     html = (TEMPLATE.replace("__DATA__", data_json)
             .replace("__BANK__", bank_json)
@@ -942,8 +969,10 @@ def main():
             .replace("__AGILITY__", agility_json)
             .replace("__RUNECRAFTING__", runecrafting_json)
             .replace("__HERBLORE__", herblore_json)
+            .replace("__FLETCHING__", fletching_json)
             .replace("__ASTROLOGY__", astrology_json)
             .replace("__RAREITEMS__", rare_items_json)
+            .replace("__MASTERY__", mastery_json)
             .replace("__META__", meta_json))
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(html)
@@ -1176,6 +1205,43 @@ TEMPLATE = r"""<!DOCTYPE html>
     .plan-layout { grid-template-columns: 1fr; }
     .plan-side { position: static; }
   }
+  .mastery-tabs { margin-bottom: 14px; }
+  .mastery-skill-pane { display: none; }
+  .mastery-skill-pane.active { display: block; }
+  .mastery-skill-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
+  .mastery-skill-head h2 { margin: 0; font-size: 19px; }
+  .mastery-node-list { display: grid; gap: 10px; }
+  .mastery-node { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .mastery-node.current { border-color: #93c5fd; background: var(--accent-soft); }
+  .mastery-node.reached { border-color: #a7f3d0; }
+  .mastery-node.next { border-color: #60a5fa; box-shadow: 0 0 0 1px rgba(59,130,246,.08); }
+  .mastery-node.unreachable { border-color: #fecaca; }
+  .mastery-node-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .mastery-node-name { font-weight: 650; font-size: 15px; }
+  .mastery-node-pct { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .mastery-badge { margin-left: auto; border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .mastery-badge.current { background: #dbeafe; color: #1d4ed8; }
+  .mastery-badge.reached { background: var(--ok-soft); color: var(--ok); }
+  .mastery-badge.next { background: var(--accent-soft); color: var(--accent); }
+  .mastery-badge.future { background: #f3f4f6; color: #4b5563; }
+  .mastery-badge.unreachable { background: #fef2f2; color: var(--missing); }
+  .mastery-bonus { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px; }
+  .mastery-bonus-pill { background: #f9fafb; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 12px; color: #4b5563; }
+  .mastery-node-meta { margin-top: 7px; color: var(--muted); font-size: 12.5px; }
+  .mastery-node-error { margin-top: 6px; color: var(--missing); font-size: 12.5px; }
+  .mastery-route-details { margin-top: 9px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .mastery-route-details summary { cursor: pointer; color: #374151; font-size: 12.5px; font-weight: 600; }
+  .mastery-path-wrap { overflow: auto; margin-top: 8px; }
+  .mastery-path-table { font-size: 12px; min-width: 760px; }
+  .mastery-path-table th, .mastery-path-table td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  .mastery-path-table th { background: #f9fafb; color: var(--muted); font-weight: 600; text-align: left; white-space: nowrap; }
+  .mastery-path-task { line-height: 1.5; }
+  .mastery-path-note { margin-top: 8px; color: var(--muted); font-size: 12px; }
+  .mastery-source { margin-top: 10px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 820px) {
+    .mastery-skill-head h2 { font-size: 18px; }
+    .mastery-path-table { min-width: 620px; }
+  }
 </style>
 </head>
 <body>
@@ -1183,7 +1249,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <header class="top">
     <div>
       <h1>Melvor2Helper <span class="version" id="appVersion"></span></h1>
-      <div class="sub">存档：<span id="saveName"></span> · 技能/背包 · 主线任务 · 升级规划 · Shop 升级</div>
+      <div class="sub">存档：<span id="saveName"></span> · 技能/背包 · 主线任务 · 升级规划 · 专精规划 · Shop 升级</div>
     </div>
     <div class="flexline">
       <button id="updateBtn" type="button">更新存档信息</button>
@@ -1196,6 +1262,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     <button class="tab-btn" type="button" data-tab="astrology">星座图鉴</button>
     <button class="tab-btn" type="button" data-tab="rare">稀有物品来源</button>
     <button class="tab-btn" type="button" data-tab="planning">升级规划</button>
+    <button class="tab-btn" type="button" data-tab="mastery">专精规划</button>
     <button class="tab-btn" type="button" data-tab="shop">Shop 升级</button>
   </nav>
 
@@ -1322,7 +1389,7 @@ TEMPLATE = r"""<!DOCTYPE html>
       <aside class="rare-side">
         <div class="plan-side-title">稀有物品来源</div>
         <button class="rare-entry active" type="button" data-rare="overview">种子与特殊地图<small>树种 / 花种 / 地图</small></button>
-        <button class="rare-entry" type="button" data-rare="combat">战斗掉落<small>未获取稀有物品 / 战斗等级</small></button>
+        <button class="rare-entry" type="button" data-rare="combat">战斗掉落<small>技能 / 战斗装备 · 战斗等级</small></button>
         <button class="rare-entry" type="button" data-rare="light">光照物品<small>FlatLight / 全部来源</small></button>
         <div class="plan-side-title" style="margin-top:8px;">非战斗技能装备</div>
         <div id="rareSkillEntries"></div>
@@ -1355,7 +1422,7 @@ TEMPLATE = r"""<!DOCTYPE html>
         <div id="rarePaneCombat" class="rare-pane">
           <div class="plan-title">
             <h2>战斗掉落</h2>
-            <span class="plan-hint">按战斗等级升序；只列掉落中包含当前尚未获取稀有物品的怪物。</span>
+            <span class="plan-hint">按战斗等级升序；列出掉落中含未获取稀有物品的怪物，含仅能通过战斗获取的战斗装备。</span>
           </div>
           <div class="cards">
             <div class="card"><div class="k">符合条件的怪物</div><div class="v" id="rareCombatMonsterCount">—</div></div>
@@ -1377,6 +1444,7 @@ TEMPLATE = r"""<!DOCTYPE html>
           <div class="foot" id="rareCombatFoot"></div>
           <div class="plan-note">
             “未获取”按存档的 BankItemFound 累计获得统计判断，不是当前银行库存；已获得后消耗或种植的物品仍算已获取。
+            “战斗装备”仅纳入来源只有战斗掉落/副本奖励、且没有制作、商店、偷窃、狩猎等非战斗来源的 Combat 装备。
             战斗等级按怪物姿态计算：近战 = floor(0.325×Attack + 0.325×Strength + 0.25×Defence)，
             远程 = floor(0.4875×Ranged + 0.25×Defence)，魔法 = floor(0.4875×Magic + 0.25×Defence)。
             掉率为每次击杀的稀有物品掉率。
@@ -1435,6 +1503,10 @@ TEMPLATE = r"""<!DOCTYPE html>
         <button class="plan-entry" type="button" data-plan="herblore">
           Herblore
           <small>库存路线 / 材料充足路线</small>
+        </button>
+        <button class="plan-entry" type="button" data-plan="fletching">
+          Fletching
+          <small>弓匠 / 当前 → 99</small>
         </button>
       </aside>
       <div class="plan-content">
@@ -1780,7 +1852,76 @@ TEMPLATE = r"""<!DOCTYPE html>
             未计入装备、药水、占星、精通等全局加成。配方解锁同时检查 Herblore 等级、累计获得统计与已购买研究。
           </div>
         </div>
+        <div id="plan-fletching" class="plan-pane">
+          <div class="plan-title">
+            <h2>Fletching（弓匠）升级规划</h2>
+            <span class="plan-hint">与 Crafting 相同口径：先算材料获取 + 制作综合最优，再看库存能否加速。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="flLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="flXp">—</div></div>
+            <div class="card"><div class="k">距 99 级</div><div class="v" id="flRemain">—</div></div>
+            <div class="card"><div class="k">综合路线 XP</div><div class="v" id="flBurst">—</div></div>
+            <div class="card"><div class="k">综合路线耗时</div><div class="v" id="flBurstTime">—</div></div>
+            <div class="card"><div class="k">综合路线到达</div><div class="v" id="flReached">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>综合最优路线（计入材料获取）</h2>
+                <div class="sub">按当前存档技能等级与基础动作时间估算；基础 XP/h 只算制作，综合 XP/h 含材料获取。连续同配方阶段已合并。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="fletchingBestTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">次数</th><th class="num">基础 XP/h</th><th class="num">材料准备/次</th><th class="num">综合 XP/h</th><th class="num">XP 合计</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="fletchingBestFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>库存加速评估</h2>
+                <div class="sub">只列出直接用现有库存做时，单次综合 XP/h 高于综合最优的配方；不以清库存为目标。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="fletchingBoostTable">
+                <thead><tr>
+                  <th>解锁等级</th><th>配方</th><th class="num">库存可做</th><th class="num">库存 XP/h</th><th class="num">综合 XP/h</th><th class="num">预计省时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="fletchingBoostFoot"></div>
+          </section>
+
+          <div class="plan-note">
+            口径：Fletching（弓匠）配方覆盖弓、弩、箭、弩箭、标枪、长矛、回旋镖等；材料按当前采集技能等级可获取的最高档递归计算，使用基础动作时间，未计装备、药水、占星、精通加成。
+            综合 XP/h 已含材料获取；库存加速只评估现有库存能直接做的配方。
+          </div>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <div id="tab-mastery" class="tab-panel">
+    <div class="plan-title">
+      <h2>专精规划</h2>
+      <span class="plan-hint">Mastery Guild 节点与最快推进路线；首批支持 Woodcutting / Fishing / Mining。</span>
+    </div>
+    <div id="masterySkillTabs" class="plan-subtabs mastery-tabs"></div>
+    <div id="masterySkillPanes"></div>
+    <div class="plan-note">
+      节点门槛使用当前存档的任务总点数与 ceil(总点数 × 百分比) 计算；当前点数、任务进度来自 MasteryGuild 实际任务状态。
+      路线按“当前可用动作中，下一任务事件点数/时间最高”的事件贪心逐步推进，并自动处理技能等级解锁、专精阶级加成与多任务同时推进。
+      时间为期望值估算：已计入当前装备/工具带药水、商店升级、宠物、占星节点、装备套装和专精阶级加成；稀有掉落按掉落率折算；未计 Agility 障碍、Priority Fishing 选择、未来更换装备、购买商店升级、调整占星、补药、鱼饵消耗和临时任务动作。
     </div>
   </div>
 
@@ -1880,13 +2021,16 @@ const CRAFTING_PLAN = __CRAFTING__;
 const AGILITY_PLAN = __AGILITY__;
 const RUNECRAFTING_PLAN = __RUNECRAFTING__;
 const HERBLORE_PLAN = __HERBLORE__;
+const FLETCHING_PLAN = __FLETCHING__;
 const ASTROLOGY = __ASTROLOGY__;
 const RARE_ITEMS = __RAREITEMS__;
+const MASTERY_PLAN = __MASTERY__;
 const STORAGE_KEY = "melvor2helper_shop_v1_0_1";
 const TAB_KEY = "melvor2helper_tab";
 const SHOP_CAT_KEY = "melvor2helper_shop_cat";
 const PLAN_ENTRY_KEY = "melvor2helper_plan_entry";
 const AGILITY_SUBTAB_KEY = "melvor2helper_agility_subtab";
+const MASTERY_SKILL_KEY = "melvor2helper_mastery_skill";
 
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n || 0).toLocaleString("en-US");
@@ -2076,7 +2220,7 @@ function buildCategoryFilter() {
 
 
 function activateTab(name) {
-  const valid = ["overview", "quests", "astrology", "rare", "planning", "shop"].includes(name) ? name : "overview";
+  const valid = ["overview", "quests", "astrology", "rare", "planning", "mastery", "shop"].includes(name) ? name : "overview";
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === valid));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + valid));
   try { localStorage.setItem(TAB_KEY, valid); } catch (e) {}
@@ -2283,6 +2427,54 @@ function renderCraftingPlan() {
     <td class="num">${fmtDur(Number(b.saving || 0))}</td>
   </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的配方。</td></tr>';
   $("#craftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
+}
+
+function renderFletchingPlan() {
+  const p = FLETCHING_PLAN || {};
+  if (p.error) {
+    for (const id of ["#flLevel", "#flXp", "#flRemain", "#flBurst", "#flBurstTime", "#flReached"]) {
+      $(id).textContent = "—";
+    }
+    $("#fletchingBestTable tbody").innerHTML = `<tr><td colspan="8" class="muted">Fletching 综合规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#fletchingBoostTable tbody").innerHTML = '<tr><td colspan="6" class="muted">—</td></tr>';
+    $("#fletchingBestFoot").textContent = "请检查 fletching_plan.py 与存档。";
+    $("#fletchingBoostFoot").textContent = "";
+    return;
+  }
+  const startXp = Number(p.start_xp || 0);
+  const targetXp = Number(XP_CURVE[98] || 0);
+  const remain = Math.max(0, targetXp - startXp);
+  $("#flLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#flXp").textContent = fmt(Math.floor(startXp));
+  $("#flRemain").textContent = fmt(Math.ceil(remain));
+  $("#flBurst").textContent = fmt(Math.floor(p.gain || 0));
+  $("#flBurstTime").textContent = fmtDur(Number(p.sec || 0));
+  $("#flReached").textContent = `Lv ${p.reached || "—"}`;
+
+  const stages = p.stages || [];
+  $("#fletchingBestTable tbody").innerHTML = stages.length ? stages.map(st => `<tr>
+    <td>${st.from}–${st.to}</td>
+    <td class="name">${esc(st.name)}</td>
+    <td class="num">${fmt(st.times)}</td>
+    <td class="num">${fmt(Math.round((st.base_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(st.material_time || 0))}</td>
+    <td class="num">${fmt(Math.round((st.rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.floor(st.xp || 0))}</td>
+    <td class="num">${fmtDur(Number(st.seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前等级下没有可计算综合路线的 Fletching 配方。</td></tr>';
+  const left = Math.max(0, targetXp - (startXp + Number(p.gain || 0)));
+  $("#fletchingBestFoot").textContent = `综合路线：${fmt(Math.floor(p.gain || 0))} XP / ${fmtDur(Number(p.sec || 0))} → Lv ${p.reached || "—"}；距 99 级还差 ${fmt(Math.ceil(left))} XP。基础 XP/h 与综合 XP/h 的差距来自材料获取；库存可抵消对应材料时间。`;
+
+  const boost = p.boost || [];
+  $("#fletchingBoostTable tbody").innerHTML = boost.length ? boost.map(b => `<tr>
+    <td>Lv ${b.level}</td>
+    <td class="name">${esc(b.name)}</td>
+    <td class="num">${fmt(b.batch)}</td>
+    <td class="num">${fmt(Math.round((b.stock_rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.round((b.integrated_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(b.saving || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的 Fletching 配方。</td></tr>';
+  $("#fletchingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
 }
 
 function renderAgilityLevelPlan() {
@@ -2800,6 +2992,156 @@ function renderRunecraftingMastery() {
   $("#runecraftingMasteryFoot").textContent = `当前 ${fmt(m.current_points || 0)} / ${targetTxt} 分；本组合预计获得 ${fmt(m.gain || 0)} 分，预计耗时 ${fmtDur(Number(m.seconds || 0))}。任务进度来自 RunecraftingItemGained（累计获得，符文按物品、装备按配方产品累计），不是银行库存；银行库存单独列在右侧。`;
 }
 
+function fmtMasteryDur(sec) {
+  sec = Math.max(0, Number(sec || 0));
+  if (sec < 60) return `${sec.toFixed(0)} 秒`;
+  if (sec < 3600) return `${(sec / 60).toFixed(1)} 分`;
+  if (sec < 86400) return `${(sec / 3600).toFixed(1)} 小时`;
+  return `${(sec / 86400).toFixed(1)} 天`;
+}
+
+function masteryNodeStatus(node) {
+  if (node.is_current) return ["current", "当前"];
+  if (node.reached_now) return ["reached", "已达成"];
+  if (node.error) return ["unreachable", "无法抵达"];
+  if (node.is_next) return ["next", "下一节点"];
+  return ["future", "可抵达"];
+}
+
+function masteryNodeHtml(plan, node) {
+  const [cls, statusText] = masteryNodeStatus(node);
+  const bonuses = (node.bonus || []).map(b => `<span class="mastery-bonus-pill">${esc(b)}</span>`).join("");
+  let meta = [];
+  if (node.is_current) {
+    meta.push("当前专精阶级");
+  } else if (node.reached_now) {
+    meta.push("已经在当前存档达到");
+  } else {
+    meta.push(`从当前还需 ${fmt(Math.max(0, node.target_points - plan.current_points))} 点`);
+    if (node.end_event != null) meta.push(`预计 ${fmtMasteryDur(node.seconds)}`);
+  }
+  let details = "";
+  if (node.end_event != null && node.end_event > 0) {
+    details = `<details class="mastery-route-details" data-mastery-skill="${esc(plan.skill)}" data-end="${node.end_event}"${node.is_next ? " open" : ""}>
+      <summary>查看抵达路径（${node.end_event} 步）</summary>
+      <div class="mastery-path-host"></div>
+    </details>`;
+  }
+  return `<div class="mastery-node ${cls}">
+    <div class="mastery-node-top">
+      <span class="mastery-node-name">${esc(node.name)}</span>
+      <span class="mastery-node-pct">${fmt(node.target_points)} 点 · ${(Number(node.percent || 0) * 100).toFixed(0)}%</span>
+      <span class="mastery-badge ${cls}">${statusText}</span>
+    </div>
+    <div class="mastery-bonus">${bonuses || '<span class="muted">—</span>'}</div>
+    <div class="mastery-node-meta">${esc(meta.join(" · "))}</div>
+    ${node.error ? `<div class="mastery-node-error">${esc(node.error)}</div>` : ""}
+    ${details}
+  </div>`;
+}
+
+function masteryPathTable(plan, endEvent) {
+  const events = (plan.route || []).slice(0, endEvent);
+  if (!events.length) return '<div class="muted">当前没有可展示的推进事件。</div>';
+  const rows = events.map((ev, index) => {
+    const tasks = (ev.tasks || []).map(t => `<div class="mastery-path-task">${esc(t.label)} <span class="muted">+${fmt(t.points)}</span></div>`).join("");
+    const taskCell = tasks || `<span class="muted">升级至 Lv ${esc(ev.level)}</span>`;
+    return `<tr>
+      <td class="num">${index + 1}</td>
+      <td>${esc(ev.action)}${ev.level_up && !(ev.tasks || []).length ? '<div class="muted">升级 / 解锁</div>' : ""}</td>
+      <td class="num">${fmtMasteryDur(ev.seconds)}</td>
+      <td>${taskCell}</td>
+      <td class="num">+${fmt(ev.points || 0)}</td>
+      <td class="num">${fmt(ev.cum_points || 0)}</td>
+      <td class="num">${fmtMasteryDur(ev.cum_seconds || 0)}</td>
+    </tr>`;
+  }).join("");
+  return `<div class="mastery-path-wrap"><table class="mastery-path-table">
+    <thead><tr><th>#</th><th>动作</th><th class="num">耗时</th><th>完成的 Mastery 任务</th><th class="num">点数</th><th class="num">累计点数</th><th class="num">累计时间</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>
+  <div class="mastery-path-note">时间为该步事件推进的模拟耗时；累计点数与累计时间均从当前存档状态开始计算。升级解锁步显示为“升级 / 解锁”。</div>`;
+}
+
+function populateMasteryPath(details) {
+  if (!details.open) return;
+  const host = details.querySelector(".mastery-path-host");
+  if (!host || host.dataset.loaded === "1") return;
+  const plan = (MASTERY_PLAN.skills || []).find(p => p.skill === details.dataset.masterySkill);
+  if (!plan) {
+    host.textContent = "数据缺失。";
+    host.dataset.loaded = "1";
+    return;
+  }
+  host.innerHTML = masteryPathTable(plan, Number(details.dataset.end || 0));
+  host.dataset.loaded = "1";
+}
+
+function masterySkillPaneHtml(plan) {
+  const id = `mastery-pane-${esc(plan.skill)}`;
+  if (plan.error) {
+    return `<div id="${id}" class="mastery-skill-pane">
+      <div class="mastery-skill-head"><h2>${esc(plan.label || plan.skill)}</h2></div>
+      <div class="plan-note">专精规划计算失败：${esc(plan.error)}</div>
+    </div>`;
+  }
+  const nodes = plan.nodes || [];
+  const next = nodes.find(n => n.is_next);
+  const nextNeed = next ? Math.max(0, next.target_points - plan.current_points) : null;
+  const nextTime = next && next.end_event != null ? fmtMasteryDur(next.seconds) : "—";
+  const cards = [
+    ["当前阶级", plan.current_rank || "—", true],
+    ["当前点数", `${fmt(plan.current_points)} / ${fmt(plan.total_points)}`, false],
+    ["下一节点", next ? next.name : "已全部达成", true],
+    ["距下一节点", nextNeed != null ? fmt(nextNeed) : "—", false],
+    ["预计耗时", nextTime, false],
+    ["当前技能等级", `Lv ${plan.level}`, false],
+  ].map(([k, v, compact]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v${compact ? " compact" : ""}">${esc(v)}</div></div>`).join("");
+  const nodeHtml = nodes.map(node => masteryNodeHtml(plan, node)).join("");
+  const sourceText = "来源：当前装备、已购商店升级、宠物、占星节点、装备套装；当前专精阶级加成随路线推进自动更新。";
+  return `<div id="${id}" class="mastery-skill-pane">
+    <div class="mastery-skill-head">
+      <h2>${esc(plan.label || plan.skill)} Mastery 节点</h2>
+      <span class="plan-hint">${nodes.length} 个节点 · 当前 ${fmt(plan.current_points)} / ${fmt(plan.total_points)} 点</span>
+    </div>
+    <div class="cards">${cards}</div>
+    <div class="mastery-node-list">${nodeHtml}</div>
+    <div class="mastery-source">${esc(sourceText)}</div>
+  </div>`;
+}
+
+function activateMasterySkill(skill) {
+  document.querySelectorAll(".mastery-skill-btn").forEach(b => b.classList.toggle("active", b.dataset.masterySkill === skill));
+  document.querySelectorAll(".mastery-skill-pane").forEach(p => p.classList.toggle("active", p.id === "mastery-pane-" + skill));
+  try { localStorage.setItem(MASTERY_SKILL_KEY, skill); } catch (e) {}
+}
+
+function renderMasteryPlan() {
+  const tabs = $("#masterySkillTabs");
+  const panes = $("#masterySkillPanes");
+  const plans = (MASTERY_PLAN && MASTERY_PLAN.skills) || [];
+  if ((MASTERY_PLAN && MASTERY_PLAN.error) || !plans.length) {
+    tabs.innerHTML = "";
+    panes.innerHTML = `<div class="plan-note">专精规划数据生成失败：${esc((MASTERY_PLAN && MASTERY_PLAN.error) || "没有可用技能")}</div>`;
+    return;
+  }
+  tabs.innerHTML = plans.map((p, index) => `<button class="plan-subtab mastery-skill-btn${index === 0 ? " active" : ""}" type="button" data-mastery-skill="${esc(p.skill)}">${esc(p.label || p.skill)}</button>`).join("");
+  panes.innerHTML = plans.map(p => masterySkillPaneHtml(p)).join("");
+  document.querySelectorAll(".mastery-skill-btn").forEach(b => b.addEventListener("click", () => activateMasterySkill(b.dataset.masterySkill)));
+  panes.querySelectorAll("details.mastery-route-details").forEach(d => {
+    d.addEventListener("toggle", () => {
+      if (d.open) populateMasteryPath(d);
+    });
+    if (d.open) populateMasteryPath(d);
+  });
+  let initial = plans[0].skill;
+  try {
+    const saved = localStorage.getItem(MASTERY_SKILL_KEY);
+    if (saved && plans.some(p => p.skill === saved)) initial = saved;
+  } catch (e) {}
+  activateMasterySkill(initial);
+}
+
 $("#appVersion").textContent = "v" + META.version;
 $("#saveName").textContent = META.save_name;
 $("#filter").value = "missing";
@@ -2811,7 +3153,9 @@ renderAgilityPlan();
 renderAgilityLevelPlan();
 renderRunecraftingPlan();
 renderRunecraftingMastery();
+renderMasteryPlan();
 renderHerblorePlan();
+renderFletchingPlan();
 renderAstrology();
 renderRareItems();
 renderRareCombat();
