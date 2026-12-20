@@ -29,12 +29,13 @@
 |---|---|
 | `MelvorBase.json` | 从 pck / exe 中提取的完整静态数据 |
 | `extract_melvor_data.py` | 重新提取静态数据：自动探测 pck（macOS）或直接扫描 `Melvor2.exe`（Windows），支持 `--list` / `--src` |
+| `MelvorLocale_zh.json` | 战斗目标/区域/地下城的中文名映射（来自游戏 `Locale/zh_CN.po`，按英文 `DisplayName` 生成） |
 | `fishing_plan.py` / `fishing_spots.csv` | 钓鱼点经验/耗时与最优升级路线 |
 | `mastery_data.py` | Runecrafting Mastery Guild 任务与 `RunecraftingItemGained` 统计解析、最快任务组合 |
-| `mastery_plan.py` | **专精规划**：读取 MasteryGuild 存档任务进度，计算 Woodcutting / Fishing / Mining 各阶级节点与推进路线；首批三技能 |
+| `mastery_plan.py` / `mastery_all.py` | **专精规划**：读取 MasteryGuild 存档任务进度，计算全部 25 个技能（含战斗）的阶级节点、推进路线、阻塞任务与模型说明；战斗组额外计算“联合训练”姿态协同、可同时推进的任务组合与跨技能顺序路线 |
 | `rare_items_data.py` | 稀有物品来源：树种、花种、Map to Ashen Lands / Dense Cave、按非战斗技能分组的装备加成与来源、按战斗等级排序的未获取稀有物品战斗掉落（含仅能通过战斗获取的战斗装备），以及全部 FlatLight 光照物品及来源 |
 | `astrology_data.py` | 星座图鉴数据：所有星座的 Minor / Major 节点、效果文本、解锁条件与当前解锁状态 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore / Fletching） + 专精规划（Woodcutting / Fishing / Mining） + Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore / Fletching） + 专精规划（全部 25 个技能） + Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
 | `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
@@ -883,41 +884,87 @@ python3 -I smithing_plan.py --all
 
 ### 19.1 页面
 
-- 新增主页签 **专精规划**，首批子页签：**Woodcutting / Fishing / Mining**。
-- 每个技能页展示 7 个 MasteryGuild 阶级节点（Initiate → Expert）、当前点数/总点数、下一节点、各节点奖励与可展开的抵达路径。
-- 每个节点显示：目标点数、距离当前点数、预计耗时、该阶级奖励，以及从当前存档状态抵达该节点的任务事件表。
-- 路径表按事件列出动作、单步耗时、完成的 Mastery 任务、获得点数、累计点数与累计时间；下一节点的路径默认展开，其余节点按需展开。
+- **专精规划**覆盖全部 25 个技能，按 **采集 / 制作 / 支援 / 战斗** 四组切换：
+  - 采集：Woodcutting、Fishing、Mining、Hunting、Thieving；
+  - 制作：Firemaking、Cooking、Smithing、Fletching、Crafting、Runecrafting、Herblore、Beastcrafting；
+  - 支援：Astrology、Agility、Farming、Ranching；
+  - 战斗：Attack、Strength、Defence、Hitpoints、Ranged、Magic、Prayer、Slayer。
+- 每个技能页展示 7 个 MasteryGuild 阶级节点（Initiate → Expert）、当前点数/总点数、当前阶级、下一节点、节点奖励，以及从当前存档状态出发的推进路径。
+- 每个节点显示目标点数、距离当前点数、预计耗时和可展开路径；下一节点路径默认展开。
+- 路径表按事件列出动作、单步耗时、完成的 Mastery 任务、获得点数、累计点数与累计时间。
+- 战斗动作和阻塞任务的理论参考会显示目标怪物的 `中文名（English）`，并附加战斗风格、`区域：中文名（English）` 或 `地下城：中文名（English）`，以及任务条件：`我方：姿态 Powerful（远程）`、`敌方：等级 20-29` / `护甲 ≥50` 等；特定敌人任务的名称也会中文化。任务标签会显示所需的 `AttackStance`（例如 `Powerful·远程`）。克制关系仍在模型中计算，但不在动作里单独写出。
+- 不能完全计算的节点标记为 **存在阻塞**，列出前几项阻塞任务；若仍有可执行步骤，可以展开 **可先行推进的路径**。
+- 存在阻塞的技能页可展开 **阻塞任务与理论参考** 表，逐项显示还差多少、当前阻塞原因；若当前没有符合条件的已解锁敌人，会用当前装备与等级对数据中的合格敌人做一个“理论参考”时间，但不会把它加入可执行路径。
+- 技能页显示模型类型：Woodcutting / Fishing / Mining 为 **事件模拟**，其余为 **逐项估算**。每个技能页还有本轮模型的适用范围说明。
+- **战斗组新增「联合训练」页签**：按 9 个攻击姿态列出技能经验、当前可同时推进的专精任务、推荐目标和预计耗时；任务组合按当前可执行目标的全部条件匹配。技能经验与专精任务可推进的技能分开显示，例如 Block 可同时推进 Attack+Defence 专精任务，但只获得 Defence+Hitpoints 经验。
+- 「联合训练」还提供 **跨技能顺序路线**：按当前点/时贪心，从至少 2 个技能的共享任务组中选择下一步，推进到下一次任务完成事件；页面显示前 20 步，并可展开完整路线与剩余未入组任务。路线只使用当前可执行、可计时的目标型任务；Prayer/Slayer 条件任务、等级/宠物/未建模任务不参与。
 
 ### 19.2 计算口径
 
 - 当前 Mastery 任务列表以存档 `MasteryGuild` 组件实际保存的任务为准；当前点数由已完成任务的 `Category.BasePoints` 求和。
 - 节点门槛：`ceil(存档任务总点数 × PointPercentRequired)`（100% 节点等于全部任务点数）。
 - 当前阶级取已经达到的最高门槛；各阶级奖励按数据中的 `MasteryGuildBonus` 累加。
-- 动作可用性：技能等级、工具带物品、已购商店升级、Agility 课程统计、占星事件统计；`Category=Quests` 的临时任务动作不纳入。
-- 推进方式：每步从当前可用动作中选“下一任务事件获得点数 / 到达该事件时间”最高的动作，推进到事件或下一个动作解锁等级；同时推进所有相关任务组（动作计数、物品统计、总伤害、立即砍伐、提前破岩、行动价值、等级等）。
-- 时间常量来自游戏数据与当前存档：当前装备/工具带（含当前装备药水）、已购商店升级、宠物、已激活占星节点、装备套装和当前及后续达到的专精阶级奖励。
+- **三技能事件模拟**：每一步从当前可用动作中选“下一任务事件获得点数 / 到达该事件时间”最高的动作，同时推进所有相关任务组；模拟技能等级解锁、专精阶级加成、宠物获取与多任务并行。
+- **其他技能逐项估算**：使用当前存档的装备/工具带、已购商店升级、宠物、已激活占星节点、装备套装、当前专精阶级与数据中的配方/动作产率，分别换算还需要完成的任务。未逐步模拟后续等级解锁、换装、商店购买、占星调整与并行生产。
+- **战斗逐项估算**：
+  - 从存档 `Equipment` 组件读取当前装备和已保存 Loadouts，按当前 Attack / Strength / Defence / Hitpoints / Ranged / Magic 等级更新 `combat_calc.py`；
+  - 玩家侧按数据中的 9 个 `AttackStance`（Stab / Slash / Crush / Block / Accurate / Powerful / LongRange / Offensive / Defensive）生成配装 profile：使用该姿态的命中/闪避属性、攻击间隔和 `ExperienceGain` 技能 XP 份额；`CharacterUsingStance` 条件会严格过滤。Strength 的 Crush 使用近战配装，Powerful 使用远程配装并只获得 Powerful 的 Strength XP 份额；
+  - 战斗克制按 **Melee → Ranged → Magic → Melee**（近战克远程、远程克魔法、魔法克近战）计算；Strength 也能通过 Powerful（远程）姿态获得 Strength XP，所以 Strength 任务不一定使用近战武器；
+  - 怪物战斗等级按其当前姿态公式计算：近战 `0.325×Attack + 0.325×Strength + 0.25×Defence`，远程/魔法 `0.4875×对应技能 + 0.25×Defence`；
+  - `CharacterHasArmour` / `CharacterHasWard` 条件读取敌人的 `Armour` / `MaximumWard` 属性并过滤；当前示例中“护甲 50”的 60 次任务会选护甲 55 的 Treant，“护甲 100”的 40/80 次任务会选护甲 100 的 Blackstone Golem，不会再把 GoblinScout 当成有护甲的敌人；
+  - 敌人先按当前存档的解锁状态过滤：`CombatArea` / `Dungeon` 的 `UnlockRequirements` 支持 Level、ShopPurchase、QuestStepActive/QuestComplete、AgilityTechniqueLevel、AstrologyEventStatistic、DungeonStatistic、EnemyStatistic、SlayerMasterStatistic 与装备/工具带条件；`Enemy.Requirements` 也会检查。未解锁区域/地下城和类别为 `Quests` 的任务专属区域/地下城中的敌人不参与路线；如果同一敌人也出现在普通区域，则仍可作为普通目标；
+  - 目标中文名和区域/地下城中文名来自游戏语言文件 `Locale/zh_CN.po`，保存在 `MelvorLocale_zh.json`；英文名来自 `MelvorBase.json` 的 `DisplayName`。区域/地下城会列出该目标当前可用的普通来源；
+  - 地下城专属敌人按完整跑本轮次折算：把该地下城所有波次的敌人击杀周期按出现次数求和，再除以目标敌人的每轮出现次数；区域敌人仍按单次击杀周期；
+  - **战斗联合训练**：枚举当前可执行敌人与 9 个攻击姿态，把同一场战斗能同时满足条件的未完成目标型专精任务分组（至少 2 个技能），并按当前任务点位/预计时间排序；同时列出姿态实际分配的技能经验。Prayer 任务计入“可推进专精”但需要消耗祈祷点数，模型未估算消耗速度；Slayer 任务需要目标属于当前 Slayer 任务；等级/宠物等非目标型任务不进入组合。技能经验与专精任务分开统计，例如没有单个姿态同时提供 Attack+Defence 经验；
+  - **联合顺序路线**：以“当前合计点数/小时”（每个未完成任务的 点数 × 速率 / 剩余量）为贪心指标，每次从能同时推进至少 2 个技能的任务组中选择最佳目标/姿态，推进到下一次有任务完成的事件；同组其他任务同步推进但不单独列出。路线已排除 Prayer/Slayer 条件任务、等级/宠物/未建模任务，也不模拟后续技能等级、专精阶级、装备与消耗品变化；完整路线目前可能包含数百步，页面默认显示前 20 步，并可展开完整路线及停止时无法组成 ≥2 技能组的剩余任务；
+  - 按敌人等级区间、敌人战斗风格、玩家战斗风格筛选，计算击杀、伤害、闪避和单次高伤害任务；
+  - 击杀周期 = 敌人 3 秒重生间隔 + 期望攻击次数 × 玩家攻击间隔；期望攻击次数由怪物血量、期望命中伤害和命中率计算。伤害/闪避/单次高伤害/经验/掉落都按完整击杀周期折算；
+  - 限时击杀只按战斗开始到击杀的战斗时间判断，不把重生间隔算入限时。
+  - 限时击杀任务的 `TimeMS` 在页面标签中按游戏界面显示截断到整秒（例如 `127940ms → 2分7秒`），模型判定仍使用原始毫秒阈值。任务后的方括号是 Mastery Guild 分类（如 `[Adept]` / `[Intermediate]` / `[Hard]`）；游戏界面可能只显示当前所选分类，页面会列出所有分类。当前存档 Attack 的 `selected` 是 `Adept`，所以 2分7秒的 Kythiss 任务属于当前分类，另外两条属于 Intermediate/Hard 分类。
+  - 如果当前没有符合条件的已解锁敌人（例如伤害任务要求 80-99 级敌人，但当前可进入区域最高只有 75 级），该任务仍为阻塞；阻塞任务表会用当前装备/等级对数据中的合格敌人（包括尚未解锁区域，但不包括任务专属区域/地下城的敌人）计算“理论参考”，这个数字只用于预估，不代表当前可以执行。
+- **宠物**：当前存档只解锁了 **Woody** 和 **Momo**。未解锁宠物按“每获得 XP 的概率 = XP / 触发尺度”折算；三技能事件模拟会把宠物获取时间纳入路线，其他技能按当前 XP 速率折算。
+- 时间为期望值估算，稀有掉落按掉落率折算；实际掉落随机。
 
-### 19.3 当前存档示例（2026-12-20 02:24 左右）
+### 19.3 当前存档示例（2026-12-20 22:52 左右）
 
 | 技能 | 等级 | 当前点数 / 总点数 | 当前节点 | 下一节点 | 下一节点预计 |
 |---|---:|---:|---|---|---:|
-| Woodcutting | 83 | 128 / 413 | Skilled Woodcutter | Veteran Woodcutter（166 点） | 约 1.5 天 |
-| Fishing | 99 | 157 / 361 | Veteran Angler | Prime Angler（235 点） | 约 2.3 天 |
-| Mining | 80 | 99 / 341 | Skilled Miner | Veteran Miner（137 点） | 约 1.4 天 |
+| Woodcutting | 83 | 128 / 413 | Skilled Woodcutter | Veteran Woodcutter（166 点） | 约 36.1 小时 |
+| Fishing | 99 | 145 / 361 | Veteran Angler | Prime Angler（235 点） | 约 69.6 小时 |
+| Mining | 80 | 87 / 341 | Skilled Miner | Veteran Miner（137 点） | 约 56.3 小时 |
+| Attack | 61 | 52 / 551 | Apprentice Swordsman | Journeyman Swordsman（56 点） | 0 秒（装备触发） |
+| Strength | 67 | 22 / 393 | Apprentice Warrior | Journeyman Warrior（40 点） | 约 16.6 小时 |
+| Defence | 62 | 75 / 696 | Journeyman Guard | Skilled Guard（140 点） | 约 39.3 小时 |
+| Hitpoints | 68 | 47 / 352 | Journeyman Combatant | Skilled Combatant（71 点） | 约 359.3 小时 |
+| Magic | 64 | 50 / 693 | Apprentice Mage | Journeyman Mage（70 点） | 约 6.6 小时 |
+| Agility | 80 | 69 / 280 | Skilled Runner | Veteran Runner（112 点） | 约 70.9 小时 |
+| Astrology | 83 | 151 / 569 | Skilled Astrologer | Veteran Astrologer（228 点） | 约 26.1 小时 |
+| Thieving | 70 | 114 / 529 | Skilled Thief | Veteran Thief（212 点） | 约 25.2 小时 |
+| Ranching | 68 | 65 / 512 | Journeyman Rancher | Skilled Rancher（103 点） | 约 0.9 小时 |
 
-这些数值随存档变化，页面每次生成会重新计算。
+这些数值随存档变化，页面每次生成会重新计算。此前版本把宠物数量算错（把未拥有的宠物也算进去了），修正后 Woodcutting / Fishing / Mining 的旧示例数值已变化，以本表为准。
 
 ### 19.4 限制
 
-- 路径是**事件贪心**推进结果，不是数学证明的全局最优路线。
-- 时间为期望值估算，稀有掉落按掉落率折算；实际掉落随机。
-- 当前未纳入 Agility 障碍被动、Priority Fishing 选择、鱼饵消耗；当前工具带药水按全程有效估计；不模拟未来更换装备、购买商店升级、调整占星、补药与临时任务动作。
-- 首批只支持 Woodcutting / Fishing / Mining；Runecrafting 及后续技能再迁移到该页签。
+- 路径是**事件贪心**（三技能）或**逐项估算**（其他技能）结果，不是数学证明的全局最优路线。
+- 三技能之外的时间没有逐步模拟等级解锁；配方/动作按当前数据可用产率计算，可能偏乐观。采集材料库存、制作材料库存与未来换装也未纳入。
+- 战斗使用当前装备和简化的玩家姿态；没有模拟后续换装、消耗品、Boss 机制、效果伤害/减免、自动进食、偷取生命、祈祷点数消耗等特殊任务，这些任务会显示为阻塞。已按当前存档过滤未解锁区域/地下城，但地下城跑本按全部波次的期望数量求和，未模拟失败、钥匙消耗、`PauseOnSpawn` 的暂停与手动继续。闪避任务按玩家/敌人 3 秒攻击间隔估算。
+- 玩家姿态由当前已保存 Loadout 生成；敌人 `Armour` / `MaximumWard` 使用数据基础值，未计入临时 buff。当前模型不再对武器是否允许某个姿态做额外校验。
+- “理论参考”使用当前装备和当前等级，对数据中符合任务条件的敌人（包括当前尚未解锁的区域/地下城）选伤害/击杀效率最高者；它只是未来参考，不会进入可执行路径。单次伤害任务若当前武器最大单次伤害低于门槛，则不会给出时间。
+- 当前示例存档可进入敌人最高战斗等级约为 75；因此 Strength 的 80-89 / 90-94 / 95-99 级伤害任务没有符合条件的已解锁敌人，会显示阻塞，并在阻塞任务表给出理论参考。低等级伤害任务仍会正常进入路线计算。
+- 任务专属区域/地下城的敌人（如 `QuestTreeTrimming` 的 Tainted Treant、`MQ17` 的 Talm）会从可执行目标和理论参考中排除；`Silkback Scarab` 等也出现在普通区域 `SiltedOasis` 的敌人仍会保留。
+- 目标选择以当前装备/姿态下的期望击杀或伤害效率为目标，不强制回避被克制目标。如果某个被克制目标仍然是当前最优效率，动作会标注 `克制：…（劣势）`，但仍会作为路线候选保留。
+- 例如 **Magmor, the Molten Behemoth** 位于 `BlackstoneGauntlet`，解锁需要击杀 60 只 `BlackstoneGolem`；当前示例存档只有 1 只，因此该 Boss 的任务会列为阻塞，不会出现在可执行路径里。
+- Hunting 的完整动物图鉴等级、收藏品和稀有物种发现序列，Ranching 的抚摸事件与未拥有物种，Slayer 的大师任务分配与完成数，Prayer 的埋骨升级、祈祷点数消耗与部分宠物任务尚未建模，相关节点可能显示阻塞。
+- 装备/工具带触发任务只判断物品是否已在银行或当前/保存装备中；若未拥有，节点会阻塞，不会自动计算装备获取路线。可结合 **稀有物品来源** 页查看获取方式。
+- 三技能事件模拟仍未纳入 Agility 障碍被动、Priority Fishing 选择、鱼饵消耗、未来商店升级、未来占星调整、补药与临时任务动作。
+- 三技能路线使用的是当前存档的 3,253 个任务；源数据中多出的 152 个任务不在这份存档的实际任务集合内。
 
 ### 19.5 用法
 
 ```bash
 python3 -I melvor2helper.py --bin save_decoded.bin --out melvor2helper.html
 python3 -I melvor2helper_server.py --open   # 页面内点击「更新存档信息」也会重新计算
-python3 -I mastery_plan.py --bin save_decoded.bin  # 命令行查看三技能节点摘要
+python3 -I mastery_plan.py --bin save_decoded.bin   # 命令行查看全部 25 个技能的节点摘要
+python3 -I mastery_plan.py --bin save_decoded.bin --json > mastery.json
 ```

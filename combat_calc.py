@@ -3,7 +3,7 @@
 import json, math, struct, re, os
 
 HERE=os.path.dirname(os.path.abspath(__file__))
-D=json.load(open(os.path.join(HERE,'MelvorBase.json'))); O=D['Objects']
+D=json.load(open(os.path.join(HERE,'MelvorBase.json'), encoding='utf-8')); O=D['Objects']
 ITEMS={i['Id']:i for i in O['Item']}
 ENEMIES={e['Id']:e for e in O['Enemy']}
 ATKS={a['Id']:a for a in O['Attack']}

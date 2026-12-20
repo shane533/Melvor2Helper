@@ -29,6 +29,7 @@ from mastery_data import parse_stat_dict
 RAW = json.load(open(DATA, encoding="utf-8"))
 OBJ = RAW["Objects"]
 ITEMS = {o["Id"]: o for o in OBJ.get("Item", [])}
+ENEMIES = {o["Id"]: o for o in OBJ.get("Enemy", [])}
 SHOP = {o["Id"]: o for o in OBJ.get("ShopPurchase", [])}
 PETS = {o["Id"]: o for o in OBJ.get("Pet", [])}
 ASTRO = {o["Id"]: o for o in OBJ.get("AstrologyNode", [])}
@@ -38,6 +39,20 @@ BONUSES = [o for o in OBJ.get("MasteryGuildBonus", [])]
 SET_BONUSES = [o for o in OBJ.get("EquipmentSetBonus", [])]
 MASTERY_TASKS = {o["Id"]: o for o in OBJ.get("MasteryGuildTask", [])}
 
+
+def _pet_trigger_skill(pet):
+    for key in ("Trigger", "Goal"):
+        goal = pet.get(key) or {}
+        data = goal.get("Data") or {}
+        comp = data.get("Component") or {}
+        entity = comp.get("Entity") or data.get("Entity")
+        if entity:
+            return str(entity).split(":")[-1]
+    return None
+
+
+PET_SKILL = {pid: _pet_trigger_skill(pet) for pid, pet in PETS.items()}
+
 SKILLS = ("Woodcutting", "Fishing", "Mining")
 SKILL_MARKERS = {
     "Woodcutting": b"MelvorBase:WoodcuttingHelmet",
@@ -45,9 +60,31 @@ SKILL_MARKERS = {
     "Mining": b"MelvorBase:MiningHelmet",
 }
 SKILL_ACTION_TYPES = {
+    "Attack": "Character",
+    "Strength": "Character",
+    "Defence": "Character",
+    "Hitpoints": "Character",
+    "Ranged": "Character",
+    "Magic": "Character",
     "Woodcutting": "WoodcuttingAction",
+    "Firemaking": "FiremakingAction",
     "Fishing": "FishingAction",
+    "Cooking": "CookingAction",
     "Mining": "MiningAction",
+    "Smithing": "ArtisanAction",
+    "Fletching": "ArtisanAction",
+    "Crafting": "ArtisanAction",
+    "Runecrafting": "ArtisanAction",
+    "Thieving": "ThievingAction",
+    "Hunting": "HuntingAction",
+    "Beastcrafting": "ArtisanAction",
+    "Farming": "FarmingAction",
+    "Ranching": "RanchingAction",
+    "Herblore": "HerbloreAction",
+    "Agility": "Agility",
+    "Astrology": "AstrologyAction",
+    "Slayer": "Character",
+    "Prayer": "Character",
 }
 SKILL_RECIPE_TYPES = {
     "Woodcutting": "WoodcuttingRecipe",
@@ -55,9 +92,31 @@ SKILL_RECIPE_TYPES = {
     "Mining": "MiningRecipe",
 }
 SKILL_LABELS = {
+    "Attack": "Attack 攻击",
+    "Strength": "Strength 力量",
+    "Defence": "Defence 防御",
+    "Hitpoints": "Hitpoints 生命值",
+    "Ranged": "Ranged 远程",
+    "Magic": "Magic 魔法",
     "Woodcutting": "Woodcutting 伐木",
+    "Firemaking": "Firemaking 生火",
     "Fishing": "Fishing 钓鱼",
+    "Cooking": "Cooking 烹饪",
     "Mining": "Mining 采矿",
+    "Smithing": "Smithing 锻造",
+    "Fletching": "Fletching 制弓",
+    "Crafting": "Crafting 制作",
+    "Runecrafting": "Runecrafting 符文制作",
+    "Thieving": "Thieving 偷窃",
+    "Hunting": "Hunting 狩猎",
+    "Beastcrafting": "Beastcrafting 异兽制作",
+    "Farming": "Farming 农耕",
+    "Ranching": "Ranching 牧场",
+    "Herblore": "Herblore 草药",
+    "Agility": "Agility 敏捷",
+    "Astrology": "Astrology 占星",
+    "Slayer": "Slayer 屠杀",
+    "Prayer": "Prayer 祈祷",
 }
 
 TOOLBELT_ITEMS = {
@@ -73,12 +132,31 @@ SKILL_NAMES = [
     "Beastcrafting", "Farming", "Ranching", "Herblore", "Agility",
     "Astrology", "Slayer", "Prayer",
 ]
+ALL_SKILLS = tuple(SKILL_NAMES)
 
 
 def short(value):
     if isinstance(value, str):
         return value.split(":")[-1]
     return value
+
+
+PET_TRIGGER_SCALE = {}
+for _pid, _pet in PETS.items():
+    _trigger = _pet.get("Trigger") or {}
+    if short(_trigger.get("Type")) == "ChancePerExperience":
+        _data = _trigger.get("Data") or {}
+        PET_TRIGGER_SCALE[_pid] = float(_data.get("ScaleFactor") or 0)
+
+
+def _skill_pet(skill):
+    """该技能用于 PetUnlocked 任务的普通宠物（非 MasterPet）。"""
+    for pet_id in sorted(PETS):
+        if pet_id.endswith("MasterPet") or PET_SKILL.get(pet_id) != skill:
+            continue
+        if PET_TRIGGER_SCALE.get(pet_id):
+            return pet_id
+    return None
 
 
 def _display(obj, fallback=""):
@@ -94,6 +172,34 @@ def _display(obj, fallback=""):
 
 def _item_name(item_id):
     return _display(ITEMS.get(item_id) or {}, item_id)
+
+
+_DISPLAY_CACHE = {}
+
+
+def _obj_display(object_type, object_id):
+    key = (object_type, object_id)
+    if key in _DISPLAY_CACHE:
+        return _DISPLAY_CACHE[key]
+    name = object_id
+    for obj in OBJ.get(object_type, []):
+        if obj.get("Id") == object_id:
+            name = _display(obj, object_id)
+            break
+    _DISPLAY_CACHE[key] = name
+    return name
+
+
+def _recipe_display(recipe_id):
+    for object_type in (
+        "CookingRecipe", "FiremakingRecipe", "ArtisanRecipe", "HerbloreRecipe",
+        "FarmingRecipe", "ThievingRecipe", "HuntingAnimal", "AgilityCourse",
+        "WoodcuttingRecipe", "FishingRecipe", "MiningRecipe",
+    ):
+        name = _obj_display(object_type, recipe_id)
+        if name != recipe_id:
+            return name
+    return _item_name(recipe_id)
 
 
 def _item_price(item_id):
@@ -121,17 +227,44 @@ def _fmt_number(value):
 
 
 def _translate_custom(text):
-    text = re.sub(r"\[/?color(?:=[^\]]+)?\]", "", text or "")
+    text = re.sub(r"\[[^\]]*\]", "", text or "")
+    text = re.sub(r"res://\S+", "", text)
     text = text.replace("\r", " ").replace("\n", " ").strip()
+    text = " ".join(text.split())
     replacements = {
         "Unlocks an extra Toolbelt Slot for this Skill": "解锁该技能额外 Toolbelt 槽位",
         "Unlocks the Priority Fishing mechanic.": "解锁 Priority Fishing 机制",
         "Coming Soon - Unlocks the Secret Cove Fishing Location": "Secret Cove 钓鱼地点后续开放",
+        "Unlocks Finn's Fletching Factorium in the Shop (Fletching)":
+            "解锁商店（制弓）中的 Finn's Fletching Factorium",
+        "Unlocks Cedric's Crafting Counter in the Shop (Crafting)":
+            "解锁商店（制作）中的 Cedric's Crafting Counter",
+        "Unlocks Tan's Tanning Emporium in the Shop (Crafting)":
+            "解锁商店（制作）中的 Tan's Tanning Emporium",
+        "Unlocks Higrad's Hunting Hall in the Shop (Hunting)":
+            "解锁商店（狩猎）中的 Higrad's Hunting Hall",
+        "You can now create Rune Packs": "现在可以制作 Rune Packs",
+        "Recipe Bases can now be purchased from the Shop.": "可在商店购买 Recipe Bases",
+        "Coming Soon - Unlocks Potion Decanter": "Potion Decanter 后续开放",
+        "Coming Soon - Unlocks Potion Purifier": "Potion Purifier 后续开放",
+        "You gain the ability to observe rare Aurora events while training Combat or Non-Combat Skills, excluding Farming and Ranching.":
+            "训练战斗或非战斗技能（Farming、Ranching 除外）时，可观测稀有 Aurora 事件",
+        "(COMING SOON) You gain access to Superior Slayer Enemies which grant much larger Slayer rewards.":
+            "后续开放：可遇到 Superior Slayer Enemies，提供更多 Slayer 奖励",
+        "All Slayer Masters gain an extra Task Blocking slot. Another bonus coming soon.":
+            "所有 Slayer Master 额外增加一个任务格挡槽位；更多奖励后续开放",
+        "Another bonus coming soon.": "更多奖励后续开放",
+        "Another bonus coming soon": "更多奖励后续开放",
         "Coming Soon": "后续开放",
     }
     for old, new in replacements.items():
         text = text.replace(old, new)
+    text = text.replace("Unlocks ", "解锁 ")
     text = text.replace("机制 Secret Cove", "机制；Secret Cove")
+    text = text.replace("槽位 解锁", "槽位；解锁")
+    text = text.replace("槽位 后续", "槽位；后续")
+    text = text.replace("槽位 Potion", "槽位；Potion")
+    text = text.replace("槽位 更多", "槽位；更多")
     return " ".join(text.split())
 
 
@@ -228,6 +361,7 @@ def parse_mastery_components(data):
                 "selected": selected,
                 "tasks": tasks,
                 "pos": match.start(),
+                "end": end,
             }
     return out
 
@@ -280,6 +414,50 @@ def _parse_shop_owned(data):
     return owned
 
 
+def _parse_quest_progress(data):
+    start = -1
+    for match in re.finditer(b"MelvorBase:Quests", data):
+        if data.find(b"MelvorBase:MQ1", match.start(), match.start() + 3000) >= 0:
+            start = match.start()
+            break
+    if start < 0:
+        return {}
+    out = {}
+    for match in re.finditer(rb"MelvorBase:(MQ\d+)", data[start:start + 40000]):
+        pos = start + match.start()
+        if pos <= 0 or data[pos - 1] != len(match.group(0)):
+            continue
+        qid = match.group(1).decode()
+        p = start + match.end()
+        if p + 12 > len(data):
+            continue
+        region_length = struct.unpack_from("<i", data, p)[0]
+        if region_length < 4:
+            continue
+        state = struct.unpack_from("<i", data, p + 4)[0]
+        if state not in (0, 1, 2, 3):
+            continue
+        count = struct.unpack_from("<i", data, p + 8)[0]
+        count = max(0, min(count, 100))
+        offset = p + 12
+        steps = set()
+        try:
+            for _ in range(count):
+                step, offset = _read_lp_str(data, offset)
+                if offset + 4 > len(data):
+                    break
+                step_region = struct.unpack_from("<i", data, offset)[0]
+                offset += 4 + max(0, step_region)
+                if offset > len(data):
+                    break
+                steps.add(step)
+        except Exception:
+            pass
+        if qid not in out:
+            out[qid] = {"state": state, "active_steps": steps}
+    return out
+
+
 def _parse_equipped(data, skill):
     marker = SKILL_MARKERS.get(skill)
     if not marker:
@@ -295,17 +473,71 @@ def _parse_equipped(data, skill):
     }
 
 
-def _parse_skill_pets(data, skill, component_pos):
-    marker = SKILL_MARKERS.get(skill)
-    if not marker:
-        return set()
-    start = data.find(marker)
-    if start < 0 or component_pos <= start:
-        return set()
-    region = data[start:component_pos]
+def _parse_all_equipment(data, components):
+    item_skill = {}
+    skill_slots = {}
+    for item_id in TOOLBELT_ITEMS:
+        item = ITEMS.get(item_id) or {}
+        tb = ((item.get("Capabilities") or {}).get("MelvorBase:Toolbelt") or {})
+        slot = short(tb.get("FitsInSlot")) or ""
+        skill = next((s for s in sorted(ALL_SKILLS, key=len, reverse=True)
+                      if slot.startswith(s)), None)
+        if not skill:
+            continue
+        item_skill[item_id] = skill
+        if slot:
+            skill_slots.setdefault(skill, set()).add(slot)
+    ordered = sorted(
+        ((component.get("pos", 0), component.get("end", 0), skill)
+         for skill, component in components.items()),
+        key=lambda row: row[0],
+    )
+    out = {skill: set() for skill in ALL_SKILLS}
+    for index, (pos, _end, skill) in enumerate(ordered):
+        start = ordered[index - 1][1] if index > 0 else 0
+        first = None
+        for slot in skill_slots.get(skill, ()):
+            name = "MelvorBase:" + slot
+            needle = bytes([len(name)]) + name.encode()
+            found = data.find(needle, start, pos)
+            if found >= 0 and (first is None or found < first):
+                first = found
+        if first is None:
+            continue
+        toolbelt_end = data.find(b"ToolbeltEquipping", first, pos)
+        region_end = toolbelt_end if toolbelt_end >= 0 else pos
+        region = data[first:region_end]
+        out[skill] = {
+            item_id for item_id, item_skill_id in item_skill.items()
+            if item_skill_id == skill and _has_lp(region, "MelvorBase:" + item_id)
+        }
+    return out
+
+
+def _parse_owned_pets(data):
+    unlocked = set()
+    for pet_id in PETS:
+        name = "MelvorBase:" + pet_id
+        needle = bytes([len(name)]) + name.encode()
+        pos = data.find(needle)
+        if pos < 0:
+            continue
+        p = pos + len(needle)
+        if p + 4 > len(data):
+            continue
+        region_len = struct.unpack_from("<i", data, p)[0]
+        p += 4
+        if region_len <= 0 or p + region_len > len(data):
+            continue
+        if data[p]:
+            unlocked.add(pet_id)
+    return unlocked
+
+
+def _parse_skill_pets(data, skill, component_pos=None):
     return {
-        pet_id for pet_id in PETS
-        if _has_lp(region, "MelvorBase:" + pet_id)
+        pet_id for pet_id in _parse_owned_pets(data)
+        if PET_SKILL.get(pet_id) == skill
     }
 
 
@@ -316,9 +548,235 @@ def _parse_active_astro(data):
     }
 
 
+def _hunting_xp_for_level(level):
+    if level <= 1:
+        return 0
+    return math.floor(
+        (1.0 / 12.0) * (
+            level * level - level
+            + 100.0 * (2 ** (level / 3.5) - 1.0) / (2 ** (1.0 / 7.0) - 1.0)
+        )
+    )
+
+
+def _hunting_level_from_xp(xp):
+    level = 1
+    while level < 200 and xp > _hunting_xp_for_level(level + 1):
+        level += 1
+    return level
+
+
+def _parse_hunting_journal(data):
+    """解析 Hunting Journal 的动物经验、稀有物种与收藏品计数。"""
+    pos = data.find(b"\x07Journal")
+    if pos < 0:
+        return {"entries": {}, "rare_found": 0, "collectables_found": 0}
+    try:
+        p = pos + 8
+        region_len = struct.unpack_from("<i", data, p)[0]
+        p += 4
+        end = p + region_len
+        count = struct.unpack_from("<i", data, p)[0]
+        p += 4
+        entries = {}
+        for _ in range(count):
+            key, p = _read_lp_str(data, p)
+            sub_len = struct.unpack_from("<i", data, p)[0]
+            p += 4
+            sub = data[p:p + sub_len]
+            p += sub_len
+            if len(sub) >= 9:
+                entries[short(key)] = {
+                    "discovered": bool(sub[0]),
+                    "xp": struct.unpack_from("<d", sub, 1)[0],
+                }
+        if end - p >= 8:
+            rare, collectables = struct.unpack_from("<ii", data, p)
+        else:
+            rare, collectables = 0, 0
+        return {
+            "entries": entries,
+            "rare_found": rare,
+            "collectables_found": collectables,
+        }
+    except Exception:
+        return {"entries": {}, "rare_found": 0, "collectables_found": 0}
+
+
+def _astro_node_constellation(node_id):
+    for constellation in OBJ.get("AstrologyConstellation", []):
+        cid = constellation.get("Id") or ""
+        if cid and node_id.startswith(cid):
+            return cid
+    return None
+
+
+def _all_stat(ctx, statistic):
+    key = short(statistic)
+    cache = ctx["stat_cache"]
+    if key not in cache:
+        cache[key] = parse_stat_dict(ctx["data"], key)
+    return cache[key]
+
+
+def _build_all_context(data, components, skills, bank=None, owned=None):
+    ctx = {
+        "data": data,
+        "components": components,
+        "skills": skills,
+        "bank": bank if bank is not None else decode_save.parse_bank(data),
+        "owned": _parse_shop_owned(data) if owned is None else owned,
+        "owned_pets": _parse_owned_pets(data),
+        "astro": _parse_active_astro(data),
+        "equipped": _parse_all_equipment(data, components),
+        "stat_cache": {},
+        "astro_counts": {},
+        "hunting": _parse_hunting_journal(data),
+        "agility_tech_xp": {},
+        "agility_tech_levels": {},
+        "agility_courses": {},
+        "astro_events": {},
+        "astro_state": {},
+        "astro_thresholds": [],
+        "astro_minor_per_major": 4,
+        "astro_pct_per_node": 0.02,
+    }
+    for node_id in ctx["astro"]:
+        node = ASTRO.get(node_id)
+        if not node:
+            continue
+        cid = _astro_node_constellation(node_id)
+        if cid:
+            key = (cid, node.get("NodeType"))
+            ctx["astro_counts"][key] = ctx["astro_counts"].get(key, 0) + 1
+    try:
+        import agility_plan as ap
+        tech_xp = ap.parse_techniques(data)
+        ctx["agility_tech_xp"] = tech_xp
+        ctx["agility_tech_levels"] = {
+            technique: ap.tech_level_for(xp)
+            for technique, xp in tech_xp.items()
+        }
+    except Exception:
+        tech_xp = {}
+    ctx["agility_tech_levels"] = ctx.get("agility_tech_levels") or {
+        short(k): 1 for k in (OBJ.get("AgilityTechnique") or [])
+    }
+    ctx["agility_tech_xp"] = ctx.get("agility_tech_xp") or {}
+    try:
+        import astrology_plan as ast
+        ctx["astro_state"] = ast.parse_constellations(data)
+        ctx["astro_thresholds"] = list(ast.TH)
+        ctx["astro_minor_per_major"] = int(ast.MINOR_PER_MAJOR)
+        ctx["astro_pct_per_node"] = float(ast.PCT_PER_NODE)
+    except Exception:
+        pass
+    ctx["agility_courses"] = _all_stat(ctx, "AgilityCourseCompleted")
+    ctx["astro_events"] = _all_stat(ctx, "AstrologyTimesEventObserved")
+    ctx["enemy_kills"] = _all_stat(ctx, "CombatEnemyKilled")
+    ctx["dungeon_completed"] = _all_stat(ctx, "CombatDungeonCompleted")
+    ctx["slayer_master"] = _all_stat(ctx, "SlayerMasterTasksCompleted")
+    ctx["quest_progress"] = _parse_quest_progress(data)
+    return ctx
+
+
+def _condition_goal_progress(ctx, skill, typ, data):
+    """把 ConditionGoal 换算成 (current, target, done, label)。"""
+    if typ == "ItemStatistic":
+        item = short(data.get("Item"))
+        current = float(_all_stat(ctx, data.get("Statistic")).get(item, 0.0))
+        target = float(data.get("Value") or 0)
+        return current, target, current >= target, "累计获得 %s" % _item_name(item)
+    if typ == "Level":
+        current = float(ctx["skills"].get(skill, (0, 1))[1])
+        target = float(data.get("Level") or 0)
+        return current, target, current >= target, "达到 Lv"
+    if typ == "PetUnlocked":
+        pet = short(data.get("Pet"))
+        current = 1.0 if pet in ctx["owned_pets"] else 0.0
+        return current, 1.0, current >= 1.0, "解锁宠物 %s" % _display(PETS.get(pet) or {}, pet)
+    if typ == "RanchingAnimalStatistic":
+        animal = short(data.get("Animal"))
+        current = float(_all_stat(ctx, data.get("Statistic")).get(animal, 0.0))
+        target = float(data.get("Value") or 0)
+        return current, target, current >= target, "%s 存活统计" % _display(
+            next((a for a in OBJ.get("RanchingAnimal", []) if a["Id"] == animal), {}), animal)
+    if typ in ("AstrologyMajorNodeUnlockCount", "AstrologyMinorNodeUnlockCount"):
+        cid = short(data.get("Constellation"))
+        node_type = "Major" if typ == "AstrologyMajorNodeUnlockCount" else "Minor"
+        current = float(ctx["astro_counts"].get((cid, node_type), 0))
+        target = float(data.get("Count") or 0)
+        return current, target, current >= target, "%s %s 节点" % (
+            cid, "Major" if node_type == "Major" else "Minor")
+    if typ == "AstrologyEventStatistic":
+        event = short(data.get("Event"))
+        current = float(_all_stat(ctx, data.get("Statistic")).get(event, 0.0))
+        target = float(data.get("Value") or 1)
+        return current, target, current >= target, "观测 %s" % event
+    if typ == "ValueStatistic":
+        stat_name = short(data.get("Statistic"))
+        if stat_name == "AstrologyTotalMajorNodesUnlocked":
+            current = float(sum(v for (_, t), v in ctx["astro_counts"].items() if t == "Major"))
+            label = "全部 Major 节点"
+        elif stat_name == "AstrologyTotalMinorNodesUnlocked":
+            current = float(sum(v for (_, t), v in ctx["astro_counts"].items() if t == "Minor"))
+            label = "全部 Minor 节点"
+        else:
+            current = 0.0
+            label = stat_name
+        target = float(data.get("Value") or 0)
+        return current, target, current >= target, label
+    if typ == "SlayerMasterStatistic":
+        master = short(data.get("Master"))
+        current = float(_all_stat(ctx, data.get("Statistic")).get(master, 0.0))
+        target = float(data.get("Value") or 0)
+        return current, target, current >= target, "%s 任务完成数" % master
+    if typ == "AgilityTechniqueLevel":
+        technique = short(data.get("Technique"))
+        current = float(ctx["agility_tech_levels"].get(technique, 1))
+        target = float(data.get("Level") or 0)
+        return current, target, current >= target, "%s 技巧等级" % technique
+    if typ == "AgilityNumTechniquesLevel":
+        target_level = int(data.get("Level") or 0)
+        current = float(sum(
+            1 for level in ctx["agility_tech_levels"].values()
+            if level >= target_level
+        ))
+        target = float(data.get("NumTechniques") or 0)
+        return current, target, current >= target, "达到 Lv%s 的技巧数" % target_level
+    if typ == "AgilityCourseStatistic":
+        course = short(data.get("Course"))
+        current = float(ctx["agility_courses"].get(course, 0.0))
+        target = float(data.get("Value") or 0)
+        return current, target, current >= target, "完成 %s" % course
+    if typ == "HuntingMaxLevelAnimals":
+        level_req = int(data.get("Level") or 0)
+        current = float(sum(
+            1 for entry in ctx["hunting"]["entries"].values()
+            if _hunting_level_from_xp(entry.get("xp", 0.0)) >= level_req
+        ))
+        target = float(data.get("Count") or 0)
+        return current, target, current >= target, "达到 Lv%s 的动物数" % level_req
+    if typ == "HuntingUniqueRareSpeciesFound":
+        current = float(ctx["hunting"]["rare_found"])
+        target = float(data.get("Count") or 0)
+        return current, target, current >= target, "稀有物种发现数"
+    if typ == "HuntingUniqueCollectablesFound":
+        current = float(ctx["hunting"]["collectables_found"])
+        target = float(data.get("Count") or 0)
+        return current, target, current >= target, "收藏品发现数"
+    if typ == "HuntingAnimalSpecies":
+        species = short(data.get("Species"))
+        current = float(_all_stat(ctx, data.get("Statistic")).get(species, 0.0))
+        target = float(data.get("Value") or 0)
+        return current, target, current >= target, "捕获物种 %s" % species
+    return 0.0, 1.0, False, str(typ)
+
+
 def _rank_info(skill):
     """按 PointPercentRequired 排序返回该技能的 MasteryGuildRank 列表。"""
-    rank_ids = {skill + "Initiate"}
+    initiate_prefix = "Melee" if skill == "Attack" else skill
+    rank_ids = {initiate_prefix + "Initiate"}
     for bonus in BONUSES:
         for req in bonus.get("Requirements") or []:
             if not (req.get("Type") or "").endswith("MasteryGuildRank"):
@@ -361,6 +819,70 @@ def _rank_bonuses_for(skill):
     return mapping
 
 
+_BONUS_LABELS = {
+    ("Experience", "PercentXPGained"): "经验",
+    ("ArtisanAction", "FlatProductQuantity"): "产物数量",
+    ("ArtisanAction", "DoublingChance"): "制作产量翻倍几率",
+    ("ArtisanAction", "PreservationChance"): "制作材料保存几率",
+    ("ArtisanAction", "PercentInterval"): "制作间隔",
+    ("Character", "PercentCombatStatValue"): "战斗属性",
+    ("Character", "PercentEvasionRating"): "闪避等级",
+    ("Character", "PercentPowerRating"): "威力等级",
+    ("Character", "PercentAccuracyRating"): "命中等级",
+    ("Character", "PercentProtectionRating"): "保护等级",
+    ("Character", "PercentMaxHit"): "最大伤害",
+    ("Character", "MinHitBasedOnMaxHit"): "最小伤害",
+    ("Character", "FlatCombatStatValue"): "战斗属性",
+    ("CookingAction", "FlatProficiency"): "烹饪熟练度",
+    ("RanchingAction", "DoublingChance"): "牧场产量翻倍几率",
+    ("RanchingAction", "PercentMaintenanceInterval"): "牧场维护间隔",
+    ("RanchingAction", "PercentFoodConsumptionInterval"): "牧场食物消耗间隔",
+    ("RanchingAction", "PercentLifespanInterval"): "牧场动物寿命",
+    ("HuntingAction", "FlatTrappingSuccessChance"): "狩猎捕获成功率",
+    ("HuntingAction", "PercentSurveyInterval"): "狩猎调查间隔",
+    ("HuntingAction", "PreservationChance"): "狩猎保存几率",
+    ("HuntingAction", "DoublingChance"): "狩猎产量翻倍几率",
+    ("ThievingAction", "FlatStealth"): "潜行",
+    ("ThievingAction", "FlatFortune"): "幸运",
+    ("ThievingAction", "PercentRareLootChance"): "稀有战利品几率",
+    ("HerbloreAction", "DoublingChance"): "草药产量翻倍几率",
+    ("HerbloreAction", "PreservationChance"): "草药保存几率",
+    ("Agility", "SkipObstacleChance"): "跳过障碍几率",
+    ("CombatFood", "FoodPreservationChance"): "食物保存几率",
+    ("AmmoConsumption", "AmmoPreservationChance"): "弹药保存几率",
+    ("MagicSpell", "RunePreservationChance"): "符文保存几率",
+    ("Prayer", "CostPreservationChance"): "祈祷消耗保存几率",
+    ("ItemBurying", "PercentReward"): "埋葬奖励",
+    ("FiremakingAction", "DoublingChance"): "燃烧产量翻倍几率",
+    ("FiremakingAction", "PreservationChance"): "燃烧保存几率",
+    ("FarmingAction", "PercentProductQuantity"): "农作物产量",
+    ("AstrologyAction", "PercentEventChance"): "占星事件几率",
+    ("WoodcuttingAction", "DoubleDamageChance"): "双倍伤害几率",
+    ("WoodcuttingAction", "InstantCutChance"): "立即砍伐几率",
+    ("WoodcuttingAction", "PercentMaxHealth"): "树木最大生命",
+    ("FishingAction", "DoublingChance"): "产量翻倍几率",
+    ("FishingAction", "IncreasedSpecialProductChance"): "特殊产物几率",
+    ("FishingAction", "FlatFishChance"): "钓鱼成功率",
+    ("MiningAction", "DoublingChance"): "产量翻倍几率",
+    ("MiningAction", "PercentIncreaseRockBreakChance"): "破岩几率",
+}
+
+
+def _fmt_signed(value):
+    return ("+%s" % _fmt_number(value)) if value >= 0 else _fmt_number(value)
+
+
+def _bonus_mod_text(mod):
+    name = mod.get("name") or "?"
+    if name == "FlatOnHitItemQuantity" and mod.get("item"):
+        return "命中时 %s 掉落数量 %s" % (
+            _item_name(mod["item"]), _fmt_signed(mod["value"]))
+    label = _BONUS_LABELS.get((mod.get("type"), name), name)
+    if name.startswith("Percent") or "Chance" in name or name == "MinHitBasedOnMaxHit":
+        return "%s %s" % (label, _fmt_pct(mod["value"]))
+    return "%s %s" % (label, _fmt_signed(mod["value"]))
+
+
 def _rank_bonus_texts(skill):
     mapping = _rank_bonuses_for(skill)
     out = {}
@@ -373,25 +895,7 @@ def _rank_bonus_texts(skill):
                 texts.append(custom)
             mods = _collect_mods(bonus)
             for mod in mods:
-                if mod["type"] == "Experience" and mod["name"] == "PercentXPGained":
-                    texts.append("经验 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "DoubleDamageChance":
-                    texts.append("双倍伤害几率 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "InstantCutChance":
-                    texts.append("立即砍伐几率 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "FlatOnHitItemQuantity" and mod.get("item"):
-                    texts.append("命中时 %s 掉落数量 +%s" % (
-                        _item_name(mod["item"]), _fmt_number(mod["value"])))
-                elif mod["name"] == "DoublingChance":
-                    texts.append("产量翻倍几率 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "IncreasedSpecialProductChance":
-                    texts.append("特殊产物几率 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "PercentMaxHealth":
-                    texts.append("树木最大生命 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "PercentIncreaseRockBreakChance":
-                    texts.append("破岩几率 %s" % _fmt_pct(mod["value"]))
-                elif mod["name"] == "FlatFishChance":
-                    texts.append("钓鱼成功率 %s" % _fmt_pct(mod["value"]))
+                texts.append(_bonus_mod_text(mod))
         # 单一描述/单一效果去重并保持顺序。
         clean = []
         for text in texts:
@@ -415,20 +919,31 @@ def _collect_mods(obj):
             stat = value.get("Stat")
             if isinstance(stat, dict) and "StatsType" in stat and "Name" in stat:
                 stype = short(stat.get("StatsType"))
-                if stype in ("WoodcuttingAction", "FishingAction", "MiningAction", "Experience"):
-                    lc = value.get("LocalContext") or {}
-                    comp = lc.get("Component") or {}
-                    out.append({
-                        "type": stype,
-                        "name": stat.get("Name"),
-                        "value": float(value.get("Value") or 0),
-                        "entity": short(comp.get("Entity")),
-                        "component": short(comp.get("Component")),
-                        "recipe": short(lc.get("Recipe")),
-                        "category": short(lc.get("Category")),
-                        "item": short(lc.get("Item")),
-                        "location": short(lc.get("Location")),
-                    })
+                lc = value.get("LocalContext") or {}
+                comp = lc.get("Component") or {}
+                out.append({
+                    "type": stype,
+                    "name": stat.get("Name"),
+                    "value": float(value.get("Value") or 0),
+                    "entity": short(comp.get("Entity")),
+                    "component": short(comp.get("Component")),
+                    "recipe": short(lc.get("Recipe")),
+                    "recipe_type": short(lc.get("RecipeType")),
+                    "category": short(lc.get("Category")),
+                    "item": short(lc.get("Item")),
+                    "location": short(lc.get("Location")),
+                    "subcategory": short(lc.get("Subcategory")),
+                    "animal": short(lc.get("Animal")),
+                    "tool": short(lc.get("Tool")),
+                    "trap_type": short(lc.get("TrapType")),
+                    "effect": short(lc.get("Effect")),
+                    "combat_stat": short(lc.get("CombatStat")),
+                    "combat_style": short(lc.get("CombatStyle")),
+                    "attack_stance": short(lc.get("AttackStance")),
+                    "damage_type": short(lc.get("DamageType")),
+                    "element": short(lc.get("Element")),
+                    "product": short(lc.get("Product")),
+                })
             for child in value.values():
                 walk(child)
         elif isinstance(value, list):
@@ -654,7 +1169,9 @@ def _group_rate_key(kind, target):
         return "%s:%s" % (kind, target)
     if kind == "item":
         return "item:%s" % target
-    if kind in ("level", "pet"):
+    if kind == "pet":
+        return "pet:%s" % target
+    if kind == "level":
         return None
     return kind
 
@@ -1083,12 +1600,18 @@ def _mining_profile(action, mods, groups, skill):
 
 def _profile_for_skill(skill, action, mods, groups):
     if skill == "Woodcutting":
-        return _woodcut_profile(action, mods, groups, skill)
-    if skill == "Fishing":
-        return _fishing_profile(action, mods, groups, skill)
-    if skill == "Mining":
-        return _mining_profile(action, mods, groups, skill)
-    raise ValueError(skill)
+        profile = _woodcut_profile(action, mods, groups, skill)
+    elif skill == "Fishing":
+        profile = _fishing_profile(action, mods, groups, skill)
+    elif skill == "Mining":
+        profile = _mining_profile(action, mods, groups, skill)
+    else:
+        raise ValueError(skill)
+    pet = _skill_pet(skill)
+    scale = PET_TRIGGER_SCALE.get(pet)
+    if pet and scale:
+        profile["rates"]["pet:" + pet] = profile["xp_rate"] / scale
+    return profile
 
 
 # ---------------------------------------------------------------------------
@@ -1131,8 +1654,6 @@ def _simulate(skill, groups, actions, static_mods, xp, level, current_rank_idx,
             profile = _profile_for_skill(skill, action, current_mods, groups)
             next_event = None
             for key, group in groups.items():
-                if group["kind"] == "pet":
-                    continue
                 nxt = None
                 for task in sorted(group["tasks"], key=lambda t: t["threshold"]):
                     if not task["completed"] and task["threshold"] > group["current"] + 1e-12:
@@ -1182,7 +1703,7 @@ def _simulate(skill, groups, actions, static_mods, xp, level, current_rank_idx,
         xp += profile["xp_rate"] * dt
         level = min(99, level_for_xp(xp))
         for key, group in groups.items():
-            if group["kind"] in ("level", "pet"):
+            if group["kind"] == "level":
                 continue
             rate = profile["rates"].get(group.get("rate_key"), 0.0)
             if rate > 0:
@@ -1233,8 +1754,6 @@ def _mark_completed(groups, level):
 def _event_gain(profile, groups, level, xp, dt):
     total = 0
     for key, group in groups.items():
-        if group["kind"] == "pet":
-            continue
         if group["kind"] == "level":
             nl = min(99, level_for_xp(xp + profile["xp_rate"] * dt))
             for task in group["tasks"]:
@@ -1365,6 +1884,10 @@ def build_skill_plan(data, skill, component, skills, owned, astro):
         "sources": _source_counts(owned, equipped, pets, astro),
         "tasks_used": sum(len(g["tasks"]) for g in groups.values()),
         "groups": len(groups),
+        "model": "event",
+        "model_note": "事件贪心：逐步模拟等级解锁、专精阶级加成、宠物获取与多任务并行推进。",
+        "blockers": 0,
+        "blocked_examples": [],
     }
 
 
@@ -1373,11 +1896,16 @@ def build_mastery_plan(data, raw, objs, items, bank, purchased_ids=None):
     skills = decode_save.parse_skills(data)
     owned = purchased_ids if purchased_ids is not None else _parse_shop_owned(data)
     astro = _parse_active_astro(data)
+    from mastery_all import build_generic_skill_plan, build_combat_synergy
+    generic_ctx = _build_all_context(data, components, skills, bank, owned)
     result = {"error": None, "skills": []}
-    for skill in SKILLS:
+    for skill in ALL_SKILLS:
         try:
-            plan = build_skill_plan(data, skill, components.get(skill) or {"tasks": {}},
-                                    skills, owned, astro)
+            component = components.get(skill) or {"tasks": {}}
+            if skill in SKILLS:
+                plan = build_skill_plan(data, skill, component, skills, owned, astro)
+            else:
+                plan = build_generic_skill_plan(generic_ctx, skill, component)
             result["skills"].append(plan)
         except Exception as exc:
             result["skills"].append({
@@ -1387,6 +1915,7 @@ def build_mastery_plan(data, raw, objs, items, bank, purchased_ids=None):
                 "nodes": [],
                 "route": [],
             })
+    result["combat_synergy"] = build_combat_synergy(generic_ctx, result)
     return result
 
 

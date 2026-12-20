@@ -1205,8 +1205,20 @@ TEMPLATE = r"""<!DOCTYPE html>
     .plan-layout { grid-template-columns: 1fr; }
     .plan-side { position: static; }
   }
-  .mastery-tabs { margin-bottom: 14px; }
-  .mastery-skill-pane { display: none; }
+.mastery-tabs { margin-bottom: 14px; }
+.mastery-group-tabs { margin-bottom: 8px; }
+.mastery-group-tabs .plan-subtab { background: #f9fafb; }
+.mastery-group-tabs .plan-subtab.active { background: var(--accent-soft); }
+.mastery-model-note, .mastery-blocker-note { margin: 8px 0; }
+.mastery-blocker-note { border-left: 3px solid #fca5a5; padding-left: 9px; color: #7f1d1d; }
+.mastery-blocked-details { margin: 10px 0 12px; border: 1px dashed var(--line); border-radius: 9px; padding: 9px 11px; background: #fcfcfd; }
+.mastery-blocked-details summary { cursor: pointer; color: #374151; font-weight: 600; font-size: 12.5px; }
+.mastery-blocked-wrap { overflow: auto; margin-top: 8px; }
+.mastery-blocked-table { font-size: 12px; min-width: 760px; }
+.mastery-blocked-table th, .mastery-blocked-table td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+.mastery-blocked-table th { background: #f9fafb; color: var(--muted); font-weight: 600; text-align: left; white-space: nowrap; }
+.mastery-blocked-table .theory { color: #374151; }
+.mastery-skill-pane { display: none; }
   .mastery-skill-pane.active { display: block; }
   .mastery-skill-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
   .mastery-skill-head h2 { margin: 0; font-size: 19px; }
@@ -1234,7 +1246,10 @@ TEMPLATE = r"""<!DOCTYPE html>
   .mastery-path-wrap { overflow: auto; margin-top: 8px; }
   .mastery-path-table { font-size: 12px; min-width: 760px; }
   .mastery-path-table th, .mastery-path-table td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
-  .mastery-path-table th { background: #f9fafb; color: var(--muted); font-weight: 600; text-align: left; white-space: nowrap; }
+.mastery-path-table th { background: #f9fafb; color: var(--muted); font-weight: 600; text-align: left; white-space: nowrap; }
+.mastery-synergy-title { font-size: 13px; font-weight: 700; color: #374151; margin: 16px 0 6px; }
+.mastery-synergy-table { min-width: 1040px; }
+.mastery-synergy-group { margin: 8px 0 10px; }
   .mastery-path-task { line-height: 1.5; }
   .mastery-path-note { margin-top: 8px; color: var(--muted); font-size: 12px; }
   .mastery-source { margin-top: 10px; color: var(--muted); font-size: 12px; }
@@ -1914,14 +1929,16 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div id="tab-mastery" class="tab-panel">
     <div class="plan-title">
       <h2>专精规划</h2>
-      <span class="plan-hint">Mastery Guild 节点与最快推进路线；首批支持 Woodcutting / Fishing / Mining。</span>
+      <span class="plan-hint">Mastery Guild 节点与最快推进路线；覆盖全部 25 个技能（含战斗）。</span>
     </div>
+    <div id="masteryGroupTabs" class="plan-subtabs mastery-group-tabs"></div>
     <div id="masterySkillTabs" class="plan-subtabs mastery-tabs"></div>
     <div id="masterySkillPanes"></div>
     <div class="plan-note">
       节点门槛使用当前存档的任务总点数与 ceil(总点数 × 百分比) 计算；当前点数、任务进度来自 MasteryGuild 实际任务状态。
-      路线按“当前可用动作中，下一任务事件点数/时间最高”的事件贪心逐步推进，并自动处理技能等级解锁、专精阶级加成与多任务同时推进。
-      时间为期望值估算：已计入当前装备/工具带药水、商店升级、宠物、占星节点、装备套装和专精阶级加成；稀有掉落按掉落率折算；未计 Agility 障碍、Priority Fishing 选择、未来更换装备、购买商店升级、调整占星、补药、鱼饵消耗和临时任务动作。
+      采集三技能（Woodcutting / Fishing / Mining）使用事件贪心并模拟等级解锁、专精阶级加成与多任务并行；其余技能使用逐项估算。
+      战斗技能使用当前存档装备与等级逐项估算，并过滤当前未解锁区域/地下城和任务专属区域/地下城；地下城敌人按完整跑本轮次折算。灰色“存在阻塞”节点表示至少有一个任务缺少前置、未解锁或装备不足；节点会列出前几项阻塞任务，并可展开阻塞任务详情与理论参考。
+      所有时间均为期望值估算；未计未来换装、购买商店升级、调整占星、临时任务动作与游戏机制演出。
     </div>
   </div>
 
@@ -2031,6 +2048,13 @@ const SHOP_CAT_KEY = "melvor2helper_shop_cat";
 const PLAN_ENTRY_KEY = "melvor2helper_plan_entry";
 const AGILITY_SUBTAB_KEY = "melvor2helper_agility_subtab";
 const MASTERY_SKILL_KEY = "melvor2helper_mastery_skill";
+const MASTERY_GROUP_KEY = "melvor2helper_mastery_group";
+const MASTERY_GROUPS = [
+  { key: "gather", label: "采集", skills: ["Woodcutting", "Fishing", "Mining", "Hunting", "Thieving"] },
+  { key: "artisan", label: "制作", skills: ["Firemaking", "Cooking", "Smithing", "Fletching", "Crafting", "Runecrafting", "Herblore", "Beastcrafting"] },
+  { key: "support", label: "支援", skills: ["Astrology", "Agility", "Farming", "Ranching"] },
+  { key: "combat", label: "战斗", skills: ["Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Prayer", "Slayer"] },
+];
 
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n || 0).toLocaleString("en-US");
@@ -3003,7 +3027,7 @@ function fmtMasteryDur(sec) {
 function masteryNodeStatus(node) {
   if (node.is_current) return ["current", "当前"];
   if (node.reached_now) return ["reached", "已达成"];
-  if (node.error) return ["unreachable", "无法抵达"];
+  if (node.error) return ["unreachable", "存在阻塞"];
   if (node.is_next) return ["next", "下一节点"];
   return ["future", "可抵达"];
 }
@@ -3019,11 +3043,16 @@ function masteryNodeHtml(plan, node) {
   } else {
     meta.push(`从当前还需 ${fmt(Math.max(0, node.target_points - plan.current_points))} 点`);
     if (node.end_event != null) meta.push(`预计 ${fmtMasteryDur(node.seconds)}`);
+    else if (node.partial_end) meta.push(`可先推进 ${fmt(node.partial_points || 0)} 点`);
   }
   let details = "";
-  if (node.end_event != null && node.end_event > 0) {
-    details = `<details class="mastery-route-details" data-mastery-skill="${esc(plan.skill)}" data-end="${node.end_event}"${node.is_next ? " open" : ""}>
-      <summary>查看抵达路径（${node.end_event} 步）</summary>
+  const routeEnd = node.end_event != null && node.end_event > 0 ? node.end_event : (node.partial_end || 0);
+  if (routeEnd > 0) {
+    const summary = node.error
+      ? `查看可先行推进的路径（${routeEnd} 步）`
+      : `查看抵达路径（${routeEnd} 步）`;
+    details = `<details class="mastery-route-details" data-mastery-skill="${esc(plan.skill)}" data-end="${routeEnd}"${node.is_next ? " open" : ""}>
+      <summary>${summary}</summary>
       <div class="mastery-path-host"></div>
     </details>`;
   }
@@ -3044,7 +3073,11 @@ function masteryPathTable(plan, endEvent) {
   const events = (plan.route || []).slice(0, endEvent);
   if (!events.length) return '<div class="muted">当前没有可展示的推进事件。</div>';
   const rows = events.map((ev, index) => {
-    const tasks = (ev.tasks || []).map(t => `<div class="mastery-path-task">${esc(t.label)} <span class="muted">+${fmt(t.points)}</span></div>`).join("");
+    const tasks = (ev.tasks || []).map(t => {
+      const hasProgress = t.current != null && t.target != null;
+      const progress = hasProgress ? `（还差 ${fmt(Math.max(0, Number(t.target) - Number(t.current)))}）` : "";
+      return `<div class="mastery-path-task">${esc(t.label)}${progress} <span class="muted">+${fmt(t.points)}</span></div>`;
+    }).join("");
     const taskCell = tasks || `<span class="muted">升级至 Lv ${esc(ev.level)}</span>`;
     return `<tr>
       <td class="num">${index + 1}</td>
@@ -3061,6 +3094,38 @@ function masteryPathTable(plan, endEvent) {
     <tbody>${rows}</tbody>
   </table></div>
   <div class="mastery-path-note">时间为该步事件推进的模拟耗时；累计点数与累计时间均从当前存档状态开始计算。升级解锁步显示为“升级 / 解锁”。</div>`;
+}
+
+function masteryBlockedHtml(plan) {
+  const blocked = (plan.tasks || []).filter(task => !task.done && task.seconds == null);
+  if (!blocked.length) return "";
+  const rows = blocked
+    .sort((a, b) => {
+      const at = a.theory_seconds != null ? 1 : 0;
+      const bt = b.theory_seconds != null ? 1 : 0;
+      if (at !== bt) return bt - at;
+      return Number(b.points || 0) - Number(a.points || 0);
+    })
+    .map(task => {
+      const remaining = Math.max(0, Number(task.target || 0) - Number(task.current || 0));
+      const theory = task.theory_seconds != null
+        ? `<span class="theory">${fmtMasteryDur(task.theory_seconds)}</span>${task.theory_action ? `<div class="muted">${esc(task.theory_action)}</div>` : ""}`
+        : '<span class="muted">—</span>';
+      return `<tr>
+        <td>${esc(task.label)}</td>
+        <td class="num">${fmt(remaining)}</td>
+        <td>${esc(task.blocker || "")}</td>
+        <td class="num">${theory}</td>
+      </tr>`;
+    }).join("");
+  return `<details class="mastery-blocked-details">
+    <summary>查看阻塞任务与理论参考（${blocked.length} 项）</summary>
+    <div class="mastery-blocked-wrap"><table class="mastery-blocked-table">
+      <thead><tr><th>Mastery 任务</th><th class="num">还差</th><th>当前阻塞原因</th><th class="num">理论参考</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div class="mastery-path-note">“理论参考”仅在当前没有符合条件的已解锁敌人时，用当前装备等级对可用敌人（含尚未解锁区域）做的初步估算；不会进入可执行路径，也不代表当前可以直接完成。</div>
+  </details>`;
 }
 
 function populateMasteryPath(details) {
@@ -3088,7 +3153,7 @@ function masterySkillPaneHtml(plan) {
   const nodes = plan.nodes || [];
   const next = nodes.find(n => n.is_next);
   const nextNeed = next ? Math.max(0, next.target_points - plan.current_points) : null;
-  const nextTime = next && next.end_event != null ? fmtMasteryDur(next.seconds) : "—";
+  const nextTime = next && next.end_event != null ? fmtMasteryDur(next.seconds) : (next && next.error ? "存在阻塞" : "—");
   const cards = [
     ["当前阶级", plan.current_rank || "—", true],
     ["当前点数", `${fmt(plan.current_points)} / ${fmt(plan.total_points)}`, false],
@@ -3098,48 +3163,281 @@ function masterySkillPaneHtml(plan) {
     ["当前技能等级", `Lv ${plan.level}`, false],
   ].map(([k, v, compact]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v${compact ? " compact" : ""}">${esc(v)}</div></div>`).join("");
   const nodeHtml = nodes.map(node => masteryNodeHtml(plan, node)).join("");
-  const sourceText = "来源：当前装备、已购商店升级、宠物、占星节点、装备套装；当前专精阶级加成随路线推进自动更新。";
+  const modelText = plan.model === "event" ? "事件模拟" : "逐项估算";
+  const modelNote = plan.model_note ? `<div class="plan-note mastery-model-note">${esc(plan.model_note)}</div>` : "";
+  const blockerNote = plan.blocked_examples && plan.blocked_examples.length
+    ? `<div class="plan-note mastery-blocker-note">尚有 ${fmt(plan.blockers || plan.blocked_examples.length)} 项任务不在当前可执行路径中（缺少前置、未解锁或装备不足），例如：${esc(plan.blocked_examples.join("、"))}。</div>`
+    : "";
+  const blockedHtml = masteryBlockedHtml(plan);
+  const sourceText = plan.model === "event"
+    ? "来源：当前装备、已购商店升级、宠物、占星节点、装备套装；当前专精阶级加成随路线推进自动更新。"
+    : "来源：当前存档装备/工具带、已购商店升级、宠物、占星节点、装备套装、当前专精阶级；逐项估算不会随路线自动更新阶级或换装。";
   return `<div id="${id}" class="mastery-skill-pane">
     <div class="mastery-skill-head">
       <h2>${esc(plan.label || plan.skill)} Mastery 节点</h2>
-      <span class="plan-hint">${nodes.length} 个节点 · 当前 ${fmt(plan.current_points)} / ${fmt(plan.total_points)} 点</span>
+      <span class="plan-hint">${modelText} · ${nodes.length} 个节点 · 当前 ${fmt(plan.current_points)} / ${fmt(plan.total_points)} 点</span>
     </div>
     <div class="cards">${cards}</div>
+    ${modelNote}
+    ${blockerNote}
+    ${blockedHtml}
     <div class="mastery-node-list">${nodeHtml}</div>
     <div class="mastery-source">${esc(sourceText)}</div>
+  </div>`;
+}
+
+function synergyXpText(xp) {
+  return ((xp || []).map(item => esc(item.label || item.skill)).join("、")) || "—";
+}
+
+function synergySkillsText(skills) {
+  return ((skills || []).map(item => `${esc(item.label || item.skill)} ${fmt(item.count)}项/${fmt(item.points)}点`).join("；")) || "—";
+}
+
+function synergyTargetHtml(target) {
+  if (!target) return "—";
+  const style = target.style ? `［${esc(target.style)}］` : "";
+  return `${esc(target.name)}${style}<br><span class="muted">${esc(target.source || "")}</span>`;
+}
+
+function synergyFlags(group) {
+  const flags = [];
+  if (group.needs_prayer) flags.push("需祈祷");
+  if (group.needs_slayer) flags.push("需 Slayer 任务");
+  if (group.unknown_time) flags.push("含未建模时间");
+  return flags.length ? ` <span class="muted">（${esc(flags.join("，"))}）</span>` : "";
+}
+
+function combatRouteTableHtml(steps) {
+  const rows = (steps || []).map(step => {
+    const tasks = (step.tasks || []).map(task => `<div title="${esc(task.conditions || "")}">${esc(task.skill_label || task.skill)} · ${esc(task.label)}${task.category ? ` <span class="muted">[${esc(task.category)}]</span>` : ""}</div>`).join("");
+    return `<tr>
+      <td><b>${fmt(step.index)}. ${esc(step.stance)}</b><br><span class="muted">${esc(step.style)}</span><br>${synergyTargetHtml(step.target)}<br><span class="muted">同时 ${fmt(step.group_skill_count)} 个技能</span></td>
+      <td>${synergyXpText(step.xp_skills)}</td>
+      <td class="num">${fmtMasteryDur(step.seconds)}</td>
+      <td>${tasks || "—"}</td>
+      <td class="num">${fmt(step.points)}</td>
+      <td class="num">${fmt(step.cum_points)}</td>
+      <td class="num">${fmtMasteryDur(step.cum_seconds)}</td>
+    </tr>`;
+  }).join("");
+  return `<div class="mastery-path-wrap"><table class="mastery-path-table mastery-synergy-table">
+    <thead><tr><th>姿态 / 目标</th><th>技能经验</th><th class="num">耗时</th><th>完成的专精任务</th><th class="num">点数</th><th class="num">累计点数</th><th class="num">累计时间</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="7" class="muted">没有路线步骤。</td></tr>'}</tbody>
+  </table></div>`;
+}
+
+function combatRouteSectionHtml(route) {
+  if (!route) return "";
+  if (route.error) {
+    return `<h3 class="mastery-synergy-title">联合顺序路线</h3>
+      <div class="plan-note">路线生成失败：${esc(route.error)}</div>`;
+  }
+  const steps = route.steps || [];
+  const preview = steps.slice(0, 20);
+  const previewNote = steps.length > preview.length
+    ? `当前只显示前 ${fmt(preview.length)} 步，完整路线可在下方展开。`
+    : "";
+  const stopMap = {
+    all_done: "全部可计时任务完成",
+    no_joint_group: "剩余任务无法组成至少 2 个技能的共同组",
+    no_completion: "没有可完成的任务",
+    step_limit: "达到步数上限",
+  };
+  const stopText = stopMap[route.stop_reason] || route.stop_reason || "—";
+  const done = Math.max(0, Number(route.start_tasks || 0) - Number(route.remaining_tasks || 0));
+  const cards = [
+    ["完整步骤", fmt(route.total_steps || 0), false],
+    ["已完成任务", `${fmt(done)} / ${fmt(route.start_tasks || 0)}`, false],
+    ["合计点", fmt(route.total_points || 0), false],
+    ["预计总时间", fmtMasteryDur(route.total_seconds || 0), false],
+    ["剩余未入组", fmt(route.remaining_tasks || 0), false],
+  ].map(([k, v, compact]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v${compact ? " compact" : ""}">${esc(v)}</div></div>`).join("");
+  const full = steps.length > preview.length
+    ? `<details class="mastery-blocked-details"><summary>展开完整路线（${fmt(steps.length)} 步）</summary>${combatRouteTableHtml(steps)}</details>`
+    : "";
+  const remaining = route.remaining || [];
+  const remainingHtml = remaining.length
+    ? `<details class="mastery-blocked-details"><summary>剩余未入组任务（${fmt(remaining.length)} 项）</summary>
+      <div class="mastery-blocked-wrap"><table class="mastery-blocked-table">
+        <thead><tr><th>技能</th><th>专精任务</th><th>条件</th><th class="num">还差</th></tr></thead>
+        <tbody>${remaining.map(task => `<tr>
+          <td>${esc(task.skill_label || task.skill)}</td>
+          <td>${esc(task.label)}${task.category ? ` <span class="muted">[${esc(task.category)}]</span>` : ""}</td>
+          <td>${esc(task.conditions || "—")}</td>
+          <td class="num">${fmt(Math.ceil(task.remaining || 0))}</td>
+        </tr>`).join("")}</tbody>
+      </table></div>
+    </details>`
+    : "";
+  return `<div id="combatSynergyRoute"><h3 class="mastery-synergy-title">联合顺序路线</h3>
+    <div class="plan-note">${esc(route.note || "")}</div>
+    <div class="cards">${cards}</div>
+    <div class="plan-note">完整路线结束原因：${esc(stopText)}。${esc(previewNote)}</div>
+    ${preview.length ? combatRouteTableHtml(preview) : '<div class="plan-note">当前没有可排列的联合路线。</div>'}
+    ${full}
+    ${remainingHtml}</div>`;
+}
+
+function combatSynergyPaneHtml() {
+  const data = MASTERY_PLAN && MASTERY_PLAN.combat_synergy;
+  if (!data) return "";
+  if (data.error) {
+    return `<div id="mastery-pane-__combat_synergy" class="mastery-skill-pane">
+      <div class="mastery-skill-head"><h2>战斗联合训练</h2></div>
+      <div class="plan-note">战斗联合训练数据生成失败：${esc(data.error)}</div>
+    </div>`;
+  }
+  const stances = data.stances || [];
+  const groups = data.groups || [];
+  const stanceRows = stances.map(stance => {
+    const group = stance.group;
+    if (!group) {
+      return `<tr>
+        <td><b>${esc(stance.stance)}</b><br><span class="muted">${esc(stance.style)}</span></td>
+        <td>${synergyXpText(stance.xp_skills)}</td>
+        <td>—</td><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
+      </tr>`;
+    }
+    return `<tr>
+      <td><b>${esc(stance.stance)}</b><br><span class="muted">${esc(stance.style)}</span></td>
+      <td>${synergyXpText(stance.xp_skills)}</td>
+      <td>${synergySkillsText(group.skills)}${synergyFlags(group)}</td>
+      <td>${synergyTargetHtml(group.target)}</td>
+      <td class="num">${fmt(group.points)}</td>
+      <td class="num">${fmt(Math.round(group.point_rate || 0))}</td>
+      <td class="num">${group.seconds != null ? fmtMasteryDur(group.seconds) : "—"}${group.unknown_time ? '<br><span class="muted">未含未建模任务</span>' : ""}</td>
+    </tr>`;
+  }).join("");
+  const groupDetails = groups.map(group => {
+    const taskRows = (group.tasks || []).map(task => `<tr>
+      <td>${esc(task.skill_label || task.skill)}</td>
+      <td>${esc(task.label)}${task.category ? ` <span class="muted">[${esc(task.category)}]</span>` : ""}</td>
+      <td>${esc(task.conditions || "—")}</td>
+      <td class="num">${fmt(Math.ceil(task.remaining || 0))}</td>
+      <td class="num">${task.seconds == null ? "未建模" : fmtMasteryDur(task.seconds)}</td>
+    </tr>`).join("");
+    const summary = `${group.stance}（${group.style}）· ${group.target.name} · ${fmt(group.skill_count)} 个专精 / ${fmt(group.points)} 点 · 当前 ${fmt(Math.round(group.point_rate || 0))} 点/时`;
+    return `<details class="mastery-blocked-details mastery-synergy-group">
+      <summary>${esc(summary)}</summary>
+      <div class="plan-note" style="margin:6px 0;">技能经验：${synergyXpText(group.xp_skills)}；可推进专精：${synergySkillsText(group.skills)}${synergyFlags(group)}<br>目标：${synergyTargetHtml(group.target)}</div>
+      <div class="mastery-blocked-wrap"><table class="mastery-blocked-table">
+        <thead><tr><th>技能</th><th>专精任务</th><th>条件</th><th class="num">还差</th><th class="num">预计耗时</th></tr></thead>
+        <tbody>${taskRows}</tbody>
+      </table></div>
+    </details>`;
+  }).join("");
+  return `<div id="mastery-pane-__combat_synergy" class="mastery-skill-pane">
+    <div class="mastery-skill-head">
+      <h2>战斗联合训练</h2>
+      <span class="plan-hint">${fmt(stances.length)} 个攻击姿态 · 当前可同时推进的专精任务</span>
+    </div>
+    <div class="plan-note">${esc(data.note || "")}</div>
+    <h3 class="mastery-synergy-title">各姿态协同</h3>
+    <div class="mastery-path-wrap"><table class="mastery-path-table mastery-synergy-table">
+      <thead><tr><th>姿态</th><th>技能经验</th><th>可推进专精任务</th><th>推荐目标</th><th class="num">合计点</th><th class="num">当前点/时</th><th class="num">全部完成</th></tr></thead>
+      <tbody>${stanceRows || '<tr><td colspan="7" class="muted">当前没有可同时推进的战斗专精任务。</td></tr>'}</tbody>
+    </table></div>
+    ${combatRouteSectionHtml(data.route)}
+    <h3 class="mastery-synergy-title">推荐联合目标</h3>
+    ${groupDetails || '<div class="plan-note">当前没有两个以上专精可同时推进的目标。</div>'}
   </div>`;
 }
 
 function activateMasterySkill(skill) {
   document.querySelectorAll(".mastery-skill-btn").forEach(b => b.classList.toggle("active", b.dataset.masterySkill === skill));
   document.querySelectorAll(".mastery-skill-pane").forEach(p => p.classList.toggle("active", p.id === "mastery-pane-" + skill));
-  try { localStorage.setItem(MASTERY_SKILL_KEY, skill); } catch (e) {}
+  if (skill !== "__combat_synergy") {
+    try { localStorage.setItem(MASTERY_SKILL_KEY, skill); } catch (e) {}
+  }
+}
+
+function masteryGroupOf(skill) {
+  return MASTERY_GROUPS.find(group => group.skills.includes(skill)) || null;
+}
+
+function renderMasterySkillTabs(groupKey, preferredSkill) {
+  const tabs = $("#masterySkillTabs");
+  const plans = (MASTERY_PLAN && MASTERY_PLAN.skills) || [];
+  const bySkill = Object.fromEntries(plans.map(p => [p.skill, p]));
+  const group = MASTERY_GROUPS.find(item => item.key === groupKey) || MASTERY_GROUPS[0];
+  const skills = group.skills.filter(skill => bySkill[skill]);
+  const synergyTab = group.key === "combat" && MASTERY_PLAN && MASTERY_PLAN.combat_synergy
+    ? `<button class="plan-subtab mastery-skill-btn${preferredSkill === "__combat_synergy" ? " active" : ""}" type="button" data-mastery-skill="__combat_synergy">联合训练</button>`
+    : "";
+  tabs.innerHTML = synergyTab + skills.map(skill => {
+    const plan = bySkill[skill];
+    return `<button class="plan-subtab mastery-skill-btn${skill === preferredSkill ? " active" : ""}" type="button" data-mastery-skill="${esc(skill)}">${esc(plan.label || skill)}</button>`;
+  }).join("");
+  tabs.querySelectorAll(".mastery-skill-btn").forEach(btn => {
+    btn.addEventListener("click", () => activateMasterySkill(btn.dataset.masterySkill));
+  });
+}
+
+function activateMasteryGroup(groupKey, preferredSkill) {
+  const group = MASTERY_GROUPS.find(item => item.key === groupKey) || MASTERY_GROUPS[0];
+  document.querySelectorAll(".mastery-group-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.masteryGroup === group.key));
+  const plans = (MASTERY_PLAN && MASTERY_PLAN.skills) || [];
+  const available = group.skills.filter(skill => plans.some(p => p.skill === skill));
+  let skill = preferredSkill && available.includes(preferredSkill) ? preferredSkill : null;
+  if (!skill) {
+    try {
+      const savedSkill = localStorage.getItem(MASTERY_SKILL_KEY);
+      if (savedSkill && available.includes(savedSkill)) skill = savedSkill;
+    } catch (e) {}
+  }
+  if (!skill) skill = available[0] || "";
+  renderMasterySkillTabs(group.key, skill);
+  if (skill) activateMasterySkill(skill);
+  try { localStorage.setItem(MASTERY_GROUP_KEY, group.key); } catch (e) {}
 }
 
 function renderMasteryPlan() {
+  const groupTabs = $("#masteryGroupTabs");
   const tabs = $("#masterySkillTabs");
   const panes = $("#masterySkillPanes");
   const plans = (MASTERY_PLAN && MASTERY_PLAN.skills) || [];
   if ((MASTERY_PLAN && MASTERY_PLAN.error) || !plans.length) {
+    groupTabs.innerHTML = "";
     tabs.innerHTML = "";
     panes.innerHTML = `<div class="plan-note">专精规划数据生成失败：${esc((MASTERY_PLAN && MASTERY_PLAN.error) || "没有可用技能")}</div>`;
     return;
   }
-  tabs.innerHTML = plans.map((p, index) => `<button class="plan-subtab mastery-skill-btn${index === 0 ? " active" : ""}" type="button" data-mastery-skill="${esc(p.skill)}">${esc(p.label || p.skill)}</button>`).join("");
-  panes.innerHTML = plans.map(p => masterySkillPaneHtml(p)).join("");
-  document.querySelectorAll(".mastery-skill-btn").forEach(b => b.addEventListener("click", () => activateMasterySkill(b.dataset.masterySkill)));
+  groupTabs.innerHTML = MASTERY_GROUPS
+    .filter(group => group.skills.some(skill => plans.some(plan => plan.skill === skill)))
+    .map(group => `<button class="plan-subtab mastery-group-btn" type="button" data-mastery-group="${esc(group.key)}">${esc(group.label)}</button>`)
+    .join("");
+  groupTabs.querySelectorAll(".mastery-group-btn").forEach(btn => {
+    btn.addEventListener("click", () => activateMasteryGroup(btn.dataset.masteryGroup));
+  });
+  panes.innerHTML = plans.map(p => masterySkillPaneHtml(p)).join("") + combatSynergyPaneHtml();
   panes.querySelectorAll("details.mastery-route-details").forEach(d => {
     d.addEventListener("toggle", () => {
       if (d.open) populateMasteryPath(d);
     });
     if (d.open) populateMasteryPath(d);
   });
-  let initial = plans[0].skill;
+  let initialGroup = MASTERY_GROUPS[0].key;
+  let initialSkill = plans[0].skill;
   try {
     const saved = localStorage.getItem(MASTERY_SKILL_KEY);
-    if (saved && plans.some(p => p.skill === saved)) initial = saved;
+    if (saved && plans.some(p => p.skill === saved)) {
+      initialSkill = saved;
+      const group = masteryGroupOf(saved);
+      if (group) initialGroup = group.key;
+    }
+    const savedGroup = localStorage.getItem(MASTERY_GROUP_KEY);
+    if (savedGroup && MASTERY_GROUPS.some(group => group.key === savedGroup)) {
+      const savedGroupObj = MASTERY_GROUPS.find(group => group.key === savedGroup);
+      if (savedGroupObj.skills.some(skill => plans.some(plan => plan.skill === skill))) {
+        if (!masteryGroupOf(initialSkill) || masteryGroupOf(initialSkill).key !== savedGroup) {
+          initialGroup = savedGroup;
+          initialSkill = savedGroupObj.skills.find(skill => plans.some(plan => plan.skill === skill));
+        }
+      }
+    }
   } catch (e) {}
-  activateMasterySkill(initial);
+  activateMasteryGroup(initialGroup, initialSkill);
 }
 
 $("#appVersion").textContent = "v" + META.version;
