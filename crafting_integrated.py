@@ -138,6 +138,11 @@ def build_material_times(objs, skill_xp, craft_level=None, with_astral=False, sk
             add(_short(p["Item"]), sk, lv, "gather", {"time": t, "source": r["Id"]})
 
     for r in objs.get("HuntingAnimal", []):
+        loc = _short(r.get("Location")) or ""
+        if loc.startswith("Quest") or any(
+                _short(q.get("Type")) == "QuestStepActive"
+                for q in r.get("DisplayRequirements") or []):
+            continue
         sk, lv = _level_req(r)
         if sk is None:
             sk, lv = "Hunting", 1

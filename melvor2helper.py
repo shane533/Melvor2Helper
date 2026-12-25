@@ -883,6 +883,47 @@ def main():
     except Exception as exc:
         fletching_plan_data["error"] = str(exc)
 
+    # ---- Hunting 升级规划（常规陷阱 + trapless hunting） ----
+    hunting_plan_data = {
+        "error": None, "start_xp": 0.0, "start_level": 1, "target": 99,
+        "gain": 0.0, "sec": 0.0, "reached": 1, "best": None,
+        "trap_best_rate": None, "trapless_best": None,
+        "stages": [], "animals": [],
+    }
+    try:
+        import hunting_plan as hup
+        hunting_plan_data = hup.build_page_data(b, skills, bank)
+    except Exception as exc:
+        hunting_plan_data["error"] = str(exc)
+
+    # ---- Beastcrafting 升级规划（综合最优优先，计入材料获取） ----
+    beastcrafting_plan_data = {
+        "error": None, "stages": [], "boost": [], "start_xp": 0.0,
+        "start_level": 1, "target": 99, "gain": 0.0, "sec": 0.0,
+        "reached": 1,
+    }
+    try:
+        import beastcrafting_plan as bcp
+        beastcrafting_plan_data = bcp.build_page_data(
+            b, skills, bank,
+            with_astral=b.find(b"MelvorBase:HydenMajor2") >= 0)
+    except Exception as exc:
+        beastcrafting_plan_data["error"] = str(exc)
+
+    # ---- Smithing 升级规划（综合最优优先，计入材料获取） ----
+    smithing_plan_data = {
+        "error": None, "stages": [], "boost": [], "start_xp": 0.0,
+        "start_level": 1, "target": 99, "gain": 0.0, "sec": 0.0,
+        "reached": 1,
+    }
+    try:
+        import smithing_plan as smp
+        smithing_plan_data = smp.build_page_data(
+            b, skills, bank,
+            with_astral=b.find(b"MelvorBase:HydenMajor2") >= 0)
+    except Exception as exc:
+        smithing_plan_data["error"] = str(exc)
+
     # ---- 星座图鉴（全部星座 / Minor / Major 节点） ----
     astrology_catalog = {"error": None, "constellations": [], "total_nodes": 0,
                          "unlocked_nodes": 0, "minor_nodes": 0, "major_nodes": 0}
@@ -939,6 +980,12 @@ def main():
         "herblore_xp": herblore_plan_data["start_xp"],
         "fletching_level": fletching_plan_data["start_level"],
         "fletching_xp": fletching_plan_data["start_xp"],
+        "hunting_level": hunting_plan_data["start_level"],
+        "hunting_xp": hunting_plan_data["start_xp"],
+        "beastcrafting_level": beastcrafting_plan_data["start_level"],
+        "beastcrafting_xp": beastcrafting_plan_data["start_xp"],
+        "smithing_level": smithing_plan_data["start_level"],
+        "smithing_xp": smithing_plan_data["start_xp"],
     }
 
     data_json = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
@@ -954,6 +1001,9 @@ def main():
     runecrafting_json = json.dumps(runecrafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
     herblore_json = json.dumps(herblore_plan_data, ensure_ascii=False).replace("</", "<\\/")
     fletching_json = json.dumps(fletching_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    hunting_json = json.dumps(hunting_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    beastcrafting_json = json.dumps(beastcrafting_plan_data, ensure_ascii=False).replace("</", "<\\/")
+    smithing_json = json.dumps(smithing_plan_data, ensure_ascii=False).replace("</", "<\\/")
     astrology_json = json.dumps(astrology_catalog, ensure_ascii=False).replace("</", "<\\/")
     rare_items_json = json.dumps(rare_items, ensure_ascii=False).replace("</", "<\\/")
     mastery_json = json.dumps(mastery_plan_data, ensure_ascii=False).replace("</", "<\\/")
@@ -970,6 +1020,9 @@ def main():
             .replace("__RUNECRAFTING__", runecrafting_json)
             .replace("__HERBLORE__", herblore_json)
             .replace("__FLETCHING__", fletching_json)
+            .replace("__HUNTING__", hunting_json)
+            .replace("__BEASTCRAFTING__", beastcrafting_json)
+            .replace("__SMITHING__", smithing_json)
             .replace("__ASTROLOGY__", astrology_json)
             .replace("__RAREITEMS__", rare_items_json)
             .replace("__MASTERY__", mastery_json)
@@ -1523,6 +1576,18 @@ TEMPLATE = r"""<!DOCTYPE html>
           Fletching
           <small>弓匠 / 当前 → 99</small>
         </button>
+        <button class="plan-entry" type="button" data-plan="hunting">
+          Hunting
+          <small>陷阱 / trapless</small>
+        </button>
+        <button class="plan-entry" type="button" data-plan="beastcrafting">
+          Beastcrafting
+          <small>综合路线 / 库存加速</small>
+        </button>
+        <button class="plan-entry" type="button" data-plan="smithing">
+          Smithing
+          <small>综合路线 / 库存加速</small>
+        </button>
       </aside>
       <div class="plan-content">
         <div id="plan-crafting" class="plan-pane active">
@@ -1922,6 +1987,174 @@ TEMPLATE = r"""<!DOCTYPE html>
             综合 XP/h 已含材料获取；库存加速只评估现有库存能直接做的配方。
           </div>
         </div>
+        <div id="plan-hunting" class="plan-pane">
+          <div class="plan-title">
+            <h2>Hunting 升级规划</h2>
+            <span class="plan-hint">同时比较常规陷阱与 trapless hunting；trapless 满足 Hunting / Strength / Agility 技巧要求后无陷阱消耗。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="hunLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="hunXp">—</div></div>
+            <div class="card"><div class="k">当前最优方式</div><div class="v compact" id="hunBest">—</div></div>
+            <div class="card"><div class="k">当前最优 XP/h</div><div class="v" id="hunBestRate">—</div></div>
+            <div class="card"><div class="k">常规陷阱最优 XP/h</div><div class="v" id="hunTrapBest">—</div></div>
+            <div class="card"><div class="k">trapless 最优 XP/h</div><div class="v compact" id="hunTraplessBest">—</div></div>
+            <div class="card"><div class="k">路线到 99 耗时</div><div class="v" id="hunHours">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>升级路线（含 trapless）</h2>
+                <div class="sub">逐级选择当前可用最高 XP/h 的动物与方式；连续相同方式会合并。常规陷阱按基础陷阱估算，trapless 无陷阱消耗。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="huntingRouteTable">
+                <thead><tr>
+                  <th>等级段</th><th>动物</th><th>方式</th><th class="num">期望尝试</th><th class="num">陷阱消耗/次</th><th class="num">XP/h</th><th class="num">阶段 XP 合计</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="huntingRouteFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>动物与 trapless 对比</h2>
+                <div class="sub">常规陷阱 XP/h、trapless 理论 XP/h 与解锁要求；未满足 trapless 要求时显示限制条件。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="huntingAnimalsTable">
+                <thead><tr>
+                  <th>解锁等级</th><th>动物</th><th class="num">每次 XP</th><th class="num">陷阱 XP/h</th><th class="num">陷阱消耗/次</th><th class="num">trapless XP/h</th><th>trapless 状态 / 要求</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="huntingAnimalsFoot"></div>
+          </section>
+
+          <div class="plan-note">
+            口径：调查按 4s 间隔、50% 发现踪迹、第三次必出，期望 1.75 次；追踪用平均步数与平均间隔；捕获失败后按最小追踪步数重追。
+            常规陷阱使用对应 TrapType 的基础陷阱（默认每次失败 +2% 成功率）；trapless 使用动物 BaseTrapSuccessChance + TraplessBonuses，不消耗陷阱且不累计失败加成。
+            未计装备、诱饵、药水、占星、Mastery Guild 加成；trapless 的 Agility 技巧要求按当前存档技巧等级判断。
+            任务专属动物（Quests / QuestSaltInTheWind，或需要 QuestStepActive）已排除。路线表中的「阶段 XP 合计」是该等级段累计经验，不是单次捕获经验。
+          </div>
+        </div>
+        <div id="plan-beastcrafting" class="plan-pane">
+          <div class="plan-title">
+            <h2>Beastcrafting 升级规划</h2>
+            <span class="plan-hint">与 Crafting 相同口径：先算材料获取 + 制作综合最优，再看当前库存能否加速。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="bcLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="bcXp">—</div></div>
+            <div class="card"><div class="k">距 99 级</div><div class="v" id="bcRemain">—</div></div>
+            <div class="card"><div class="k">综合路线 XP</div><div class="v" id="bcBurst">—</div></div>
+            <div class="card"><div class="k">综合路线耗时</div><div class="v" id="bcBurstTime">—</div></div>
+            <div class="card"><div class="k">综合路线到达</div><div class="v" id="bcReached">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>综合最优路线（计入材料获取）</h2>
+                <div class="sub">按当前存档技能等级与基础动作时间估算；基础 XP/h 只算制作，综合 XP/h 含材料获取。连续同配方阶段已合并。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="beastcraftingBestTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">次数</th><th class="num">基础 XP/h</th><th class="num">材料准备/次</th><th class="num">综合 XP/h</th><th class="num">XP 合计</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="beastcraftingBestFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>库存加速评估</h2>
+                <div class="sub">只列出直接用现有库存做时，单次综合 XP/h 高于综合最优的配方；不以清库存为目标。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="beastcraftingBoostTable">
+                <thead><tr>
+                  <th>解锁等级</th><th>配方</th><th class="num">库存可做</th><th class="num">库存 XP/h</th><th class="num">综合 XP/h</th><th class="num">预计省时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="beastcraftingBoostFoot"></div>
+          </section>
+
+          <div class="plan-note">
+            口径：Beastcrafting 配方来自 EntityConfig.MelvorBase:Beastcrafting.Recipes；材料按当前采集/制作技能等级递归估算可获得时间，使用基础动作时间，未计装备、药水、占星、精通加成。
+            综合 XP/h 已含材料获取；库存加速只评估现有库存能直接做的配方。
+          </div>
+        </div>
+        <div id="plan-smithing" class="plan-pane">
+          <div class="plan-title">
+            <h2>Smithing 升级规划</h2>
+            <span class="plan-hint">与 Crafting 相同口径：先算材料获取 + 制作综合最优，再看当前库存能否加速。</span>
+          </div>
+          <div class="cards">
+            <div class="card"><div class="k">当前等级</div><div class="v" id="smLevel">—</div></div>
+            <div class="card"><div class="k">当前 XP</div><div class="v" id="smXp">—</div></div>
+            <div class="card"><div class="k">距 99 级</div><div class="v" id="smRemain">—</div></div>
+            <div class="card"><div class="k">综合路线 XP</div><div class="v" id="smBurst">—</div></div>
+            <div class="card"><div class="k">综合路线耗时</div><div class="v" id="smBurstTime">—</div></div>
+            <div class="card"><div class="k">综合路线到达</div><div class="v" id="smReached">—</div></div>
+          </div>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>综合最优路线（计入材料获取）</h2>
+                <div class="sub">按当前存档技能等级与基础动作时间估算；基础 XP/h 只算制作，综合 XP/h 含材料获取（含矿石/煤等）。连续同配方阶段已合并。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="smithingBestTable">
+                <thead><tr>
+                  <th>等级段</th><th>配方</th><th class="num">次数</th><th class="num">基础 XP/h</th><th class="num">材料准备/次</th><th class="num">综合 XP/h</th><th class="num">XP 合计</th><th class="num">耗时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="smithingBestFoot"></div>
+          </section>
+
+          <section>
+            <div class="sec-head">
+              <div>
+                <h2>库存加速评估</h2>
+                <div class="sub">只列出直接用现有库存做时，单次综合 XP/h 高于综合最优的配方；不以清库存为目标。</div>
+              </div>
+            </div>
+            <div class="plan-table-wrap">
+              <table id="smithingBoostTable">
+                <thead><tr>
+                  <th>解锁等级</th><th>配方</th><th class="num">库存可做</th><th class="num">库存 XP/h</th><th class="num">综合 XP/h</th><th class="num">预计省时</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="foot" id="smithingBoostFoot"></div>
+          </section>
+
+          <div class="plan-note">
+            口径：Smithing 配方来自 EntityConfig.MelvorBase:Smithing.Recipes；材料按当前采集/制作技能等级递归估算可获得时间，使用基础动作时间，未计装备、药水、占星、精通加成。
+            综合 XP/h 已含材料获取；库存加速只评估现有库存能直接做的配方。
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -2039,6 +2272,9 @@ const AGILITY_PLAN = __AGILITY__;
 const RUNECRAFTING_PLAN = __RUNECRAFTING__;
 const HERBLORE_PLAN = __HERBLORE__;
 const FLETCHING_PLAN = __FLETCHING__;
+const HUNTING_PLAN = __HUNTING__;
+const BEASTCRAFTING_PLAN = __BEASTCRAFTING__;
+const SMITHING_PLAN = __SMITHING__;
 const ASTROLOGY = __ASTROLOGY__;
 const RARE_ITEMS = __RAREITEMS__;
 const MASTERY_PLAN = __MASTERY__;
@@ -2499,6 +2735,160 @@ function renderFletchingPlan() {
     <td class="num">${fmtDur(Number(b.saving || 0))}</td>
   </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的 Fletching 配方。</td></tr>';
   $("#fletchingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
+}
+
+function renderBeastcraftingPlan() {
+  const p = BEASTCRAFTING_PLAN || {};
+  if (p.error) {
+    for (const id of ["#bcLevel", "#bcXp", "#bcRemain", "#bcBurst", "#bcBurstTime", "#bcReached"]) {
+      $(id).textContent = "—";
+    }
+    $("#beastcraftingBestTable tbody").innerHTML = `<tr><td colspan="8" class="muted">Beastcrafting 规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#beastcraftingBoostTable tbody").innerHTML = '<tr><td colspan="6" class="muted">—</td></tr>';
+    $("#beastcraftingBestFoot").textContent = "请检查 beastcrafting_plan.py 与存档。";
+    $("#beastcraftingBoostFoot").textContent = "";
+    return;
+  }
+  const startXp = Number(p.start_xp || 0);
+  const targetXp = Number(XP_CURVE[98] || 0);
+  const remain = Math.max(0, targetXp - startXp);
+  $("#bcLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#bcXp").textContent = fmt(Math.floor(startXp));
+  $("#bcRemain").textContent = fmt(Math.ceil(remain));
+  $("#bcBurst").textContent = fmt(Math.floor(Number(p.gain || 0)));
+  $("#bcBurstTime").textContent = fmtDur(Number(p.sec || 0));
+  $("#bcReached").textContent = `Lv ${p.reached || "—"}`;
+
+  const stages = p.stages || [];
+  $("#beastcraftingBestTable tbody").innerHTML = stages.length ? stages.map(st => `<tr>
+    <td>${st.from}–${st.to}</td>
+    <td class="name">${esc(st.name)}</td>
+    <td class="num">${fmt(st.times)}</td>
+    <td class="num">${fmt(Math.round(Number(st.base_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(st.material_time || 0))}</td>
+    <td class="num">${fmt(Math.round(Number(st.rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.floor(Number(st.xp || 0)))}</td>
+    <td class="num">${fmtDur(Number(st.seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前等级下没有可计算综合路线的 Beastcrafting 配方。</td></tr>';
+  const left = Math.max(0, targetXp - (startXp + Number(p.gain || 0)));
+  $("#beastcraftingBestFoot").textContent = `综合路线：${fmt(Math.floor(Number(p.gain || 0)))} XP / ${fmtDur(Number(p.sec || 0))} → Lv ${p.reached || "—"}；距 99 级还差 ${fmt(Math.ceil(left))} XP。基础 XP/h 与综合 XP/h 的差距来自材料获取；库存可抵消对应材料时间。`;
+
+  const boost = p.boost || [];
+  $("#beastcraftingBoostTable tbody").innerHTML = boost.length ? boost.map(b => `<tr>
+    <td>Lv ${b.level}</td>
+    <td class="name">${esc(b.name)}</td>
+    <td class="num">${fmt(b.batch)}</td>
+    <td class="num">${fmt(Math.round(Number(b.stock_rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.round(Number(b.integrated_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(b.saving || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的 Beastcrafting 配方。</td></tr>';
+  $("#beastcraftingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
+}
+
+function renderSmithingPlan() {
+  const p = SMITHING_PLAN || {};
+  if (p.error) {
+    for (const id of ["#smLevel", "#smXp", "#smRemain", "#smBurst", "#smBurstTime", "#smReached"]) {
+      $(id).textContent = "—";
+    }
+    $("#smithingBestTable tbody").innerHTML = `<tr><td colspan="8" class="muted">Smithing 规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#smithingBoostTable tbody").innerHTML = '<tr><td colspan="6" class="muted">—</td></tr>';
+    $("#smithingBestFoot").textContent = "请检查 smithing_plan.py 与存档。";
+    $("#smithingBoostFoot").textContent = "";
+    return;
+  }
+  const startXp = Number(p.start_xp || 0);
+  const targetXp = Number(XP_CURVE[98] || 0);
+  const remain = Math.max(0, targetXp - startXp);
+  $("#smLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#smXp").textContent = fmt(Math.floor(startXp));
+  $("#smRemain").textContent = fmt(Math.ceil(remain));
+  $("#smBurst").textContent = fmt(Math.floor(Number(p.gain || 0)));
+  $("#smBurstTime").textContent = fmtDur(Number(p.sec || 0));
+  $("#smReached").textContent = `Lv ${p.reached || "—"}`;
+
+  const stages = p.stages || [];
+  $("#smithingBestTable tbody").innerHTML = stages.length ? stages.map(st => `<tr>
+    <td>${st.from}–${st.to}</td>
+    <td class="name">${esc(st.name)}</td>
+    <td class="num">${fmt(st.times)}</td>
+    <td class="num">${fmt(Math.round(Number(st.base_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(st.material_time || 0))}</td>
+    <td class="num">${fmt(Math.round(Number(st.rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.floor(Number(st.xp || 0)))}</td>
+    <td class="num">${fmtDur(Number(st.seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前等级下没有可计算综合路线的 Smithing 配方。</td></tr>';
+  const left = Math.max(0, targetXp - (startXp + Number(p.gain || 0)));
+  $("#smithingBestFoot").textContent = `综合路线：${fmt(Math.floor(Number(p.gain || 0)))} XP / ${fmtDur(Number(p.sec || 0))} → Lv ${p.reached || "—"}；距 99 级还差 ${fmt(Math.ceil(left))} XP。基础 XP/h 与综合 XP/h 的差距来自材料获取；库存可抵消对应材料时间。`;
+
+  const boost = p.boost || [];
+  $("#smithingBoostTable tbody").innerHTML = boost.length ? boost.map(b => `<tr>
+    <td>Lv ${b.level}</td>
+    <td class="name">${esc(b.name)}</td>
+    <td class="num">${fmt(b.batch)}</td>
+    <td class="num">${fmt(Math.round(Number(b.stock_rate || 0) * 3600))}</td>
+    <td class="num">${fmt(Math.round(Number(b.integrated_rate || 0) * 3600))}</td>
+    <td class="num">${fmtDur(Number(b.saving || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="6" class="muted">当前库存中没有单次 XP/h 超过综合最优的 Smithing 配方。</td></tr>';
+  $("#smithingBoostFoot").textContent = `库存加速候选 ${boost.length} 项；按预计省时排序。`;
+}
+
+function renderHuntingPlan() {
+  const p = HUNTING_PLAN || {};
+  if (p.error) {
+    for (const id of ["#hunLevel", "#hunXp", "#hunBest", "#hunBestRate", "#hunTrapBest", "#hunTraplessBest", "#hunHours"]) {
+      $(id).textContent = "—";
+    }
+    $("#huntingRouteTable tbody").innerHTML = `<tr><td colspan="8" class="muted">Hunting 规划计算失败：${esc(p.error)}</td></tr>`;
+    $("#huntingAnimalsTable tbody").innerHTML = '<tr><td colspan="7" class="muted">—</td></tr>';
+    $("#huntingRouteFoot").textContent = "请检查 hunting_plan.py 与存档。";
+    $("#huntingAnimalsFoot").textContent = "";
+    return;
+  }
+  $("#hunLevel").textContent = `Lv ${p.start_level || "—"}`;
+  $("#hunXp").textContent = fmt(Math.floor(Number(p.start_xp || 0)));
+  const best = p.best;
+  $("#hunBest").textContent = best ? `${best.name}（${best.mode_label}）` : "—";
+  $("#hunBestRate").textContent = best ? `${fmt(Math.round(Number(best.rate || 0)))} /h` : "—";
+  $("#hunTrapBest").textContent = p.trap_best_rate != null ? `${fmt(Math.round(Number(p.trap_best_rate)))} /h` : "—";
+  const tb = p.trapless_best;
+  $("#hunTraplessBest").textContent = tb ? `${tb.name} · ${fmt(Math.round(Number(tb.rate || 0)))} /h` : "—";
+  $("#hunHours").textContent = fmtDur(Number(p.sec || 0));
+
+  const stages = p.stages || [];
+  $("#huntingRouteTable tbody").innerHTML = stages.length ? stages.map(st => `<tr>
+    <td>${st.from}–${st.to}</td>
+    <td class="name">${esc(st.name)}</td>
+    <td>${st.mode === "trapless" ? '<span class="rare-type">trapless</span>' : esc(st.mode_label || "陷阱")}</td>
+    <td class="num">${Number(st.attempts || 0).toFixed(2)}</td>
+    <td class="num">${Number(st.traps_per_catch || 0).toFixed(2)}</td>
+    <td class="num">${fmt(Math.round(Number(st.rate || 0)))}</td>
+    <td class="num">${fmt(Math.floor(Number(st.xp || 0)))}</td>
+    <td class="num">${fmtDur(Number(st.seconds || 0))}</td>
+  </tr>`).join("") : '<tr><td colspan="8" class="muted">当前等级没有可计算的 Hunting 路线。</td></tr>';
+  $("#huntingRouteFoot").textContent = `路线合计 ${fmt(Math.floor(Number(p.gain || 0)))} XP / ${fmtDur(Number(p.sec || 0))} → Lv ${p.reached || "—"}；当前最优方式：${best ? `${best.name}（${best.mode_label}）` : "—"}。`;
+
+  const animals = p.animals || [];
+  $("#huntingAnimalsTable tbody").innerHTML = animals.length ? animals.map(a => {
+    let tr;
+    if (!a.trapless_supported) {
+      tr = '<span class="muted">不支持</span>';
+    } else if (!a.trapless_available) {
+      tr = `理论 ${fmt(Math.round(Number(a.trapless_rate || 0)))} /h<br><span class="muted">未解锁：${esc((a.trapless_reqs || []).join(" / "))}</span>`;
+    } else {
+      tr = `${fmt(Math.round(Number(a.trapless_rate || 0)))} /h`;
+    }
+    return `<tr class="${a.unlocked ? "" : "muted"}">
+      <td>Lv ${a.level}</td>
+      <td class="name">${esc(a.name)}</td>
+      <td class="num">${fmt(Math.floor(Number(a.xp || 0)))}</td>
+      <td class="num">${fmt(Math.round(Number(a.trap_rate || 0)))}</td>
+      <td class="num">${Number(a.traps_per_catch || 0).toFixed(2)}</td>
+      <td class="num">${a.trapless_supported ? fmt(Math.round(Number(a.trapless_rate || 0))) : "—"}</td>
+      <td>${tr}</td>
+    </tr>`;
+  }).join("") : '<tr><td colspan="7" class="muted">没有 HuntingAnimal 数据。</td></tr>';
+  $("#huntingAnimalsFoot").textContent = `共 ${animals.length} 种动物；常规陷阱按基础陷阱估算，trapless 当前可用 ${animals.filter(a => a.trapless_available).length} 种。`;
 }
 
 function renderAgilityLevelPlan() {
@@ -3454,6 +3844,9 @@ renderRunecraftingMastery();
 renderMasteryPlan();
 renderHerblorePlan();
 renderFletchingPlan();
+renderBeastcraftingPlan();
+renderSmithingPlan();
+renderHuntingPlan();
 renderAstrology();
 renderRareItems();
 renderRareCombat();

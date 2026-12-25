@@ -35,19 +35,20 @@
 | `mastery_plan.py` / `mastery_all.py` | **专精规划**：读取 MasteryGuild 存档任务进度，计算全部 25 个技能（含战斗）的阶级节点、推进路线、阻塞任务与模型说明；战斗组额外计算“联合训练”姿态协同、可同时推进的任务组合与跨技能顺序路线 |
 | `rare_items_data.py` | 稀有物品来源：树种、花种、Map to Ashen Lands / Dense Cave、按非战斗技能分组的装备加成与来源、按战斗等级排序的未获取稀有物品战斗掉落（含仅能通过战斗获取的战斗装备），以及全部 FlatLight 光照物品及来源 |
 | `astrology_data.py` | 星座图鉴数据：所有星座的 Minor / Major 节点、效果文本、解锁条件与当前解锁状态 |
-| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore / Fletching） + 专精规划（全部 25 个技能） + Shop 升级 |
+| `melvor2helper.py` / `melvor2helper.html` | **Melvor2Helper 交互页面**：技能/背包 + 主线任务 + 星座图鉴 + 稀有物品来源 + 升级规划（Crafting / Agility 快速升级 + Mark 刷取 / Runecrafting / Herblore / Fletching / Hunting / Beastcrafting / Smithing） + 专精规划（全部 25 个技能） + Shop 升级 |
 | `melvor2helper_server.py` | **Melvor2Helper 本地服务器**：提供页面 + `更新存档信息` API（读取最新 .sav） |
 | `Changelog.md` | Melvor2Helper 版本更新记录（Semantic Versioning） |
-| `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 当前 45→60 路线**：库存 + Harpy/黑牙狩猎 + Beastslayer，按存档自动贪心 |
+| `beastcrafting_plan.py` / `beastcrafting_plan.md` | **Beastcrafting 升级规划**：按 Beastcrafting 配方计算材料获取 + 制作的综合最优路线与库存加速，覆盖当前 53→99；供给页面「升级规划 → Beastcrafting」 |
 | `crafting_plan.py` / `crafting_plan.md` | **Crafting 升级路线**：按库存、`Steps × BaseInterval` 与 XP/秒 自动排；规划覆盖 65→99 |
 | `fletching_plan.py` | **Fletching（弓匠）升级规划**：按 Fletching 配方列表计算材料获取 + 制作的综合最优路线，并评估库存加速；供给页面「升级规划 → Fletching」 |
+| `hunting_plan.py` | **Hunting 升级规划**：同时计算常规陷阱与 trapless hunting（含 Hunting / Strength / Agility 技巧要求），输出当前→99 最快路线与全部动物对比；供给页面「升级规划 → Hunting」 |
 | `herblore_plan.py` / `herblore_plan.md` | **Herblore 升级路线**：四段间隔之和、按库存/瓶子/骨粉自动排；检查等级、累计获得统计与已购研究，供给页面「升级规划 → Herblore」 |
 | `mining_plan.py` / `mining_plan.md` | **Mining 升级路线**：破岩概率、期望动作数、按当前装备/宠物/占星自动排 |
 | `cooking_plan.py` / `cooking_plan.md` | **Cooking 升级路线**：成功率、商店基底转换、按当前库存/装备自动排 |
 | `agility_plan.py` / `agility_plan.md` | **Agility 升级路线**：course/path 成功率、失败从头再来的期望耗时、技术等级成长与 64→99 路线自动排；并提供 Agility Mark 每圈/每小时期望计算，供页面「升级规划 → Agility」使用 |
 | `runecrafting_plan.py` / `runecrafting_plan.md` | **Runecrafting 升级路线**：`Steps × BaseInterval` 的 XP/秒、按库存贪心排路线、材料瓶颈与自给自足方案 |
 | `astrology_plan.py` / `astrology_plan.md` | **Astrology 星座点满时间**：knowledge 阈值、每节点 +2% 加速、各星座剩余耗时与顺序规划 |
-| `smithing_plan.py` / `smithing_plan.md` | **Smithing 升级路线**：Steps/熔炼、Skip/Preservation/Doubling、按库存/矿石自动排 |
+| `smithing_plan.py` / `smithing_plan.md` | **Smithing 升级规划**：按 Smithing 配方计算材料获取 + 制作的综合最优路线与库存加速；供给页面「升级规划 → Smithing」 |
 | `combat_calc.py` | 战斗评估器：按当前等级/装备/占星，计算每只怪的安全性与 XP/h；自动排除任务区域/非固定区域怪 |
 | `mq16_17_plan.md` | **MQ16/MQ17 全流程计划**：Farming 63、Smithing/Crafting 65、材料预留、GreenDragonhide 获取修正、MQ17 战斗安全挂机（逐击判据、Rune/Dragon 档位、装备与训练路径），以及战斗掉落推荐（固定区域特殊装备） |
 | `decode_save.py` | 解码游戏导出的存档（base64 → .NET Brotli → 角色/总等级/GP/技能等级/银行库存） |

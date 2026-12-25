@@ -2,9 +2,27 @@
 
 数据：`MelvorBase.json`（`Objects.ArtisanRecipe` + `EntityConfig["MelvorBase:Smithing"]` 208 条）  
 机制：反编译 Artisan/CraftingAction + 存档交叉验证  
-当前存档：Shane，Smithing **65 级**，XP **477,231**（2026-12-10）
+当前存档：Shane，Smithing **73 级**，XP **1,009,558**
 
-配套脚本：`smithing_plan.py`
+配套脚本：`smithing_plan.py`（页面 `升级规划 → Smithing` 使用 `build_page_data` 综合最优模型）
+
+## 0. 当前 73 → 99 综合最优路线（含材料获取）
+
+口径：与 Crafting / Fletching / Beastcrafting 相同，材料按当前采集等级递归估算（含矿石/煤），未计装备/药水/占星/精通加成。
+
+| 等级段 | 配方 | 次数 | 基础 XP/h | 材料准备/次 | 综合 XP/h | 耗时 |
+|---|---|---:|---:|---:|---:|---:|
+| 73–99 | DawnsteelDefender | 89,738 | 34,457 | 26.2s | 11,990 | 1,002.9h |
+
+当前库存加速候选（按预计省时排序，前几项）：
+
+| 配方 | 解锁 | 库存可做 | 库存 XP/h | 综合 XP/h | 预计省时 |
+|---|---:|---:|---:|---:|---:|
+| DawnsteelDagger | 70 | 1,215 | 34,457 | 11,990 | 8.85h |
+| DawnsteelDefender | 70 | 1,215 | 34,457 | 11,990 | 8.85h |
+| DawnsteelSword / Gloves / Scimitar / Helmet / Boots | 73–77 | 607 | 43,875 | 11,990 | 7.17h |
+
+> 以下旧章节按 65 级与当前装备修正计算，保留作历史参考。
 
 ## 1. 机制
 

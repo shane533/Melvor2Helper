@@ -570,6 +570,87 @@ def run_plan(state, sources, args):
     print()
 
 
+def load_page_recipes(path=DATA):
+    """Smithing 配方（供页面综合最优路线使用）。"""
+    raw = json.load(open(path, encoding="utf-8"))
+    objs = raw["Objects"]
+    cfg = raw["EntityConfig"]["MelvorBase:Smithing"]
+    by_id = {short(r["Id"]): r for r in objs.get("ArtisanRecipe", [])}
+    recs = {}
+    for ref in cfg.get("Recipes", []):
+        rid = short(ref.get("Id"))
+        r = by_id.get(rid)
+        if not r:
+            continue
+        level = 1
+        for q in r.get("Requirements") or []:
+            if short(q.get("Type")) == "Level":
+                level = max(level, int((q.get("Data") or {}).get("Level") or 1))
+        steps = r.get("Steps") or 1
+        interval = r.get("BaseInterval") or 2000
+        recs[rid] = {
+            "id": rid,
+            "level": level,
+            "xp": r.get("BaseExperience") or 0,
+            "steps": steps,
+            "seconds": steps * interval / 1000.0,
+            "ing": [(short(i["Item"]), i["Quantity"])
+                    for i in (r.get("Ingredients") or {}).get("Items") or []],
+            "prod": [(short(p["Item"]), p.get("Quantity") or 1)
+                     for p in r.get("Products") or []],
+        }
+    return recs
+
+
+def _merge_page_stages(stages):
+    out = []
+    for st in stages:
+        if out and out[-1]["name"] == st["name"]:
+            last = out[-1]
+            last["to"] = st["to"]
+            last["times"] += st["times"]
+            last["xp"] += st["xp"]
+            last["seconds"] += st["seconds"]
+            last["rate"] = last["xp"] / last["seconds"] if last["seconds"] else 0.0
+        else:
+            out.append(dict(st))
+    return out
+
+
+def build_page_data(b, skills, bank, with_astral=False, target=99):
+    """供给 melvor2helper.py：Smithing 综合最优路线 + 库存加速。"""
+    import crafting_integrated as ci
+    import crafting_plan as cp
+
+    recs = load_page_recipes()
+    skill_xp = {
+        k: float(v[0] if isinstance(v, (list, tuple)) else v)
+        for k, v in skills.items()
+    }
+    xp = skill_xp.get("Smithing", 0.0)
+    level = cp.level_for(xp)
+    world = ci.load_world()
+    mat_times, mat_desc, levels, sources = ci.build_material_times(
+        world, skill_xp, with_astral=with_astral)
+    rates, best_names = ci.integrated_rates(
+        recs, mat_times, level, target, with_astral=with_astral)
+    plan = ci.make_integrated_plan(
+        recs, bank, xp, target, mat_times, start_level=level, with_astral=with_astral)
+    boost = ci.inventory_boost_opportunities(
+        recs, bank, mat_times, rates, level, with_astral=with_astral)
+    return {
+        "error": None,
+        "start_xp": float(xp),
+        "start_level": int(level),
+        "target": int(target),
+        "gain": float(plan["gain"]),
+        "sec": float(plan["seconds"]),
+        "reached": int(plan["reached"]),
+        "stages": _merge_page_stages(plan["stages"]),
+        "boost": boost[:20],
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description="Melvor Idle 2 Smithing 升级路线规划")
     ap.add_argument("--bin", default=os.path.join(HERE, "save_decoded.bin"),

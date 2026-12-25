@@ -8,6 +8,43 @@ Melvor2Helper 使用 Semantic Versioning：`Major.Minor.Patch`。
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-24
+
+### Added
+- 升级规划新增 **Smithing** 页签：
+  - 综合最优路线（计入矿石/煤等材料获取）
+  - 基础 XP/h、材料准备时长、综合 XP/h、阶段 XP 与耗时
+  - 库存加速评估（锭/矿石/库存装备）
+- `smithing_plan.py` 新增页面对接 `build_page_data`，与 Crafting / Fletching / Beastcrafting 使用相同口径。
+
+## [1.30.0] - 2026-12-24
+
+### Added
+- 升级规划新增 **Beastcrafting** 页签：
+  - 综合最优路线（计入材料获取，按当前 53→99 规划）
+  - 基础 XP/h、材料准备时长、综合 XP/h、阶段 XP 与耗时
+  - 库存加速评估
+- `beastcrafting_plan.py` 改为综合最优优先模型，材料时间递归覆盖 Hunting / Ranching / Smithing / Crafting / Artisan 配方。
+- `crafting_integrated.py` 的狩猎材料来源排除任务专属动物。
+
+## [1.29.1] - 2026-12-22
+
+### Fixed
+- Hunting 规划排除任务专属动物（`Location` 为 `Quests` / `QuestSaltInTheWind`，或带 `QuestStepActive` 显示条件），不再把 Prisoner Wagon / Stonehopper Whelp / Toxic Butterfly 计入常规升级路线。
+- 修复 Hunting 路线耗时单位错误：`need / XP/h` 由小时改为乘 3600 转换为秒，路线总耗时与阶段耗时恢复正常。
+- 路线表将 XP 合计列明确为「阶段 XP 合计」，避免与单次捕获 XP 混淆。
+
+## [1.29.0] - 2026-12-22
+
+### Added
+- 升级规划新增 **Hunting** 页签，目标 99 级。
+- Hunting 模型同时计算常规陷阱与 **trapless hunting**：
+  - 调查期望、追踪步数/间隔、捕获尝试、失败后按最小追踪步数重追
+  - 常规陷阱按对应 TrapType 的基础陷阱计算（失败 +2% 成功率）
+  - trapless 检查 TraplessRequirements（含 Hunting / Strength / Agility 技巧数量与等级），获得动物 TraplessBonuses，且不消耗陷阱
+- 新增当前最优方式、常规陷阱最优、trapless 最优 XP/h，当前→99 路线及全部动物对比表。
+- 新增 `hunting_plan.py`。
+
 ## [1.28.1] - 2026-12-20
 
 ### Fixed
