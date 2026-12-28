@@ -15,6 +15,7 @@ import argparse
 import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -28,6 +29,9 @@ DEFAULT_GLOBS = [
     os.path.expanduser("~/Library/Application Support/Games By Malcs/Melvor Idle 2/**/*.sav"),
     os.path.expanduser("~/Library/Application Support/Steam/steamapps/common/Melvor Idle 2/**/*.sav"),
 ]
+if os.name == "nt" and os.environ.get("APPDATA"):
+    DEFAULT_GLOBS.append(os.path.join(
+        os.environ["APPDATA"], "Games By Malcs", "Melvor Idle 2", "steam", "**", "saves", "*.sav"))
 
 _lock = threading.Lock()
 LAST = {"ok": False, "message": "尚未更新"}
@@ -52,17 +56,40 @@ def update_from_save(save=None, save_dir=None):
     with _lock:
         started = time.time()
         path = find_latest_save(save, save_dir)
-        raw = open(path, "rb").read()
-        try:
-            if HERE not in sys.path:
-                sys.path.insert(0, HERE)
-            import decode_save
-            data = decode_save.decompress(raw)
-        except Exception as exc:
-            raise RuntimeError("解码存档失败：%s" % exc)
         out_bin = os.path.join(HERE, "save_decoded.bin")
-        with open(out_bin, "wb") as f:
-            f.write(data)
+        decoded = False
+        decode_error = None
+        # On Windows the .sav file is already a raw Brotli stream. Use the
+        # PowerShell decoder when available: it decompresses in memory and
+        # avoids the temp-directory/dotnet path that can be denied by sandboxes.
+        if os.name == "nt" and path.lower().endswith(".sav"):
+            script = os.path.join(HERE, "decode_save_win.ps1")
+            pwsh = shutil.which("pwsh")
+            if os.path.exists(script) and pwsh:
+                try:
+                    proc = subprocess.run(
+                        [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                         "-File", script, "-Path", path, "-Out", "save_decoded.bin"],
+                        cwd=HERE, capture_output=True, text=True,
+                    )
+                    if proc.returncode == 0 and os.path.exists(out_bin):
+                        decoded = True
+                    else:
+                        decode_error = (proc.stdout + proc.stderr)[-1500:]
+                except Exception as exc:
+                    decode_error = str(exc)
+        if not decoded:
+            raw = open(path, "rb").read()
+            try:
+                if HERE not in sys.path:
+                    sys.path.insert(0, HERE)
+                import decode_save
+                data = decode_save.decompress(raw)
+            except Exception as exc:
+                detail = decode_error or str(exc)
+                raise RuntimeError("解码存档失败：%s" % detail)
+            with open(out_bin, "wb") as f:
+                f.write(data)
         proc = subprocess.run(
             [sys.executable, "-I", os.path.join(HERE, "melvor2helper.py"), "--bin", out_bin],
             cwd=HERE, capture_output=True, text=True,

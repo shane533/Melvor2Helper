@@ -390,10 +390,13 @@ def _firemaking_profile(ctx, skill, mods, rank_index):
 
 
 def _artisan_profile(ctx, skill, mods, rank_index):
+    current_level = int(ctx["skills"].get(skill, (0, 1))[1])
     xp_mult = _xp_mult(mods, skill)
     activities = []
     for recipe in mp.OBJ.get("ArtisanRecipe", []):
         if _recipe_skill(recipe) != skill:
+            continue
+        if _req_level(recipe) > current_level:
             continue
         context = _recipe_context(recipe)
         skip = min(0.95, _stat_sum(
@@ -1517,6 +1520,15 @@ def build_base_profile(ctx, skill, rank_index):
         profile = _combat_profile(ctx, skill, mods, rank_index)
     else:
         profile = _profile_rates([])
+    if skill not in _COMBAT_SKILLS:
+        current_level = int(ctx["skills"].get(skill, (0, 1))[1])
+        activities = profile.get("activities") or []
+        unlocked = [
+            activity for activity in activities
+            if int(activity.get("level") or 0) <= current_level
+        ]
+        if len(unlocked) != len(activities):
+            profile.update(_profile_rates(unlocked))
     pet = mp._skill_pet(skill)
     scale = mp.PET_TRIGGER_SCALE.get(pet) if pet else None
     if pet and scale:
@@ -1721,6 +1733,7 @@ def _goal_seconds(skill, data, typ, profile):
                 best = max(matches, key=rate)
                 r = rate(best)
                 return (1.0 / r if r > 0 else None), best["name"]
+        return None, "当前没有已解锁的匹配配方"
     if skill == "Herblore":
         matches = [a for a in activities if _activity_matches(a, data)]
         if typ == "HerbloreBrewPotionGroup":
@@ -2759,7 +2772,7 @@ def build_combat_route(ctx, plan):
 def _model_note(skill):
     if skill in ("Cooking", "Firemaking", "Smithing", "Fletching", "Crafting",
                  "Runecrafting", "Beastcrafting", "Herblore", "Farming"):
-        return ("逐项估算：使用当前装备、专精阶级、宠物、占星、套装与数据中的配方产率；"
+        return ("逐项估算：只使用当前技能等级已解锁的配方/动作，结合当前装备、专精阶级、宠物、占星、套装与数据中的产率；"
                 "未逐步模拟等级解锁、后续换装与并行生产。")
     if skill == "Agility":
         return ("逐项估算：按当前技巧等级选择路线；未模拟技巧升级和路线切换对后续速度的影响。")

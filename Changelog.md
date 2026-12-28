@@ -8,6 +8,13 @@ Melvor2Helper 使用 Semantic Versioning：`Major.Minor.Patch`。
 
 ## [Unreleased]
 
+## [1.31.1] - 2026-12-28
+
+### Fixed
+- 非战斗技能的逐项估算现在只使用当前技能等级已解锁的配方/动作，不再提前使用高等级配方。
+- Crafting 70 的示例存档不再把需要 Crafting 97 的 Jadestone 配方放进第一步；Jadestone 等未解锁物品任务会列为阻塞，Crafting 路线第一步改为当前可做的 Ruby。
+- 非战斗活动档案统一增加当前等级过滤（Crafting、Fletching、Smithing、Cooking、Herblore、Farming、Thieving、Hunting、Ranching、Agility、Firemaking 等）。
+
 ## [1.31.0] - 2026-12-24
 
 ### Added
